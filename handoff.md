@@ -141,6 +141,7 @@ that ran zero tests — read that, not just `BUILD SUCCESSFUL`.
 - The PC has **no Wi-Fi adapter** (Ethernet only): a phone must join the PC's LAN
   subnet for the `:node` ↔ phone path, and Wi-Fi Direct to the PC is impossible.
 - Git Bash mangles device paths: `export MSYS_NO_PATHCONV=1` before `adb shell`.
+- **Phone ↔ PC smoke in one command:** `scripts/phone-smoke.sh <pc-lan-ip>` builds this checkout, installs the debug app over the old one (identity kept), unlocks, runs a `:node` from a jar copy, and checks a broadcast each way. Exit 0 = pass. Run it after any change that reaches the phone.
 - Fleet: Moto `ZY22KP7F59`, OnePlus `ec5b0707`, S10e `R58M30FSJKE`, passphrase
   `passphrase1`. Clocks: Moto ~10 min behind, OnePlus ~3 MONTHS behind, S10e ~7
   min ahead — measure offsets (`adb shell date +%s` vs PC) before merging logs.
