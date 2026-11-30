@@ -44,7 +44,7 @@ class SentAtMsLintTest {
         // Field declaration + displayTimeMs computation + docstrings
         "core/src/main/kotlin/com/rumor/mesh/core/model/Message.kt",
         // Compose-time stamps via clock.now() + the RBSR rbsrItems mapping
-        "core/src/main/kotlin/com/rumor/mesh/core/protocol/GossipEngine.kt",
+        "core/src/main/kotlin/com/rumor/mesh/core/protocol/BridgeTraffic.kt",
         "core/src/main/kotlin/com/rumor/mesh/core/protocol/OutboundComposer.kt",
         // Replay order for one room's signed history (invite before the ban that
         // answers it). An ordering key over ops whose authors are already checked
