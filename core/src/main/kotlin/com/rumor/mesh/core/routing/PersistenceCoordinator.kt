@@ -56,9 +56,18 @@ class PersistenceCoordinator(
     /** Backbone neighbours the transport should hold persistent links to. */
     val backbonePeers: Set<String> get() = _backbonePeers
 
-    /** Modes from the last assembled view — capacity ranking for [selfRole]. */
+    /**
+     * O238: last mode heard for every node in the view or on a held link. A held
+     * link outlives its endpoint's beacon (reconciler hold); ranking that endpoint
+     * as MOBILE then, while the endpoint itself still knows it is FREE, made both
+     * ends Host and neither join. Written only from [recompute].
+     */
+    private val knownModes = HashMap<String, UserMode>()
+
     @Volatile
-    private var lastModes: Map<String, UserMode> = emptyMap()
+    private var role: BackboneRealizer.Role = BackboneRealizer.Role.None
+    private var pendingRole: BackboneRealizer.Role? = null
+    private var pendingRounds = 0
 
     /** Record a completed exchange so the peer counts as a realizable edge. */
     fun onExchanged(peerUserId: String) {
@@ -91,7 +100,10 @@ class PersistenceCoordinator(
         val delta = reconciler.reconcile(plan)
         val held = BackbonePlan(reconciler.activeLinks())
         _backbonePeers = held.persistentPeersOf(selfId)
-        lastModes = view.modes
+        val endpoints = held.links.flatMapTo(HashSet()) { listOf(it.a, it.b) }
+        knownModes.keys.retainAll(endpoints + view.modes.keys)
+        knownModes.putAll(view.modes)
+        settleRole(BackboneRealizer.realize(held.links, knownModes).roleOf(selfId))
         return Summary(
             viewNodes = view.modes.size,
             viewEdges = view.edges.size,
@@ -104,13 +116,36 @@ class PersistenceCoordinator(
     }
 
     /**
-     * O98 Phase 3b: this node's radio role under the current held backbone.
-     * Deterministic over (held links, view modes), so both endpoints of a
-     * realized edge agree on who hosts without any election traffic. Read
-     * after [recompute]; hysteresis in the held set keeps it stable.
+     * O98 Phase 3b: this node's radio role under the current held backbone, as of
+     * the last [recompute]. Deterministic over (held links, known modes), so both
+     * endpoints of a realized edge agree on who hosts without any election traffic.
      */
-    fun selfRole(): BackboneRealizer.Role =
-        BackboneRealizer.realize(reconciler.activeLinks(), lastModes).roleOf(selfId)
+    fun selfRole(): BackboneRealizer.Role = role
+
+    /**
+     * O238: the radio tears a group down on every role change (~60 s to rebuild),
+     * so a different role must be computed [ROLE_HOLD_ROUNDS] rounds running
+     * before it is taken. A first role is taken at once (gaining a link is cheap),
+     * and a host whose client set changed is still a host: no teardown, no hold.
+     */
+    private fun settleRole(computed: BackboneRealizer.Role) {
+        val current = role
+        val sameKind = computed == current ||
+            (computed is BackboneRealizer.Role.Host && current is BackboneRealizer.Role.Host)
+        if (sameKind || current == BackboneRealizer.Role.None) {
+            role = computed
+            pendingRole = null
+            pendingRounds = 0
+            return
+        }
+        pendingRounds = if (computed == pendingRole) pendingRounds + 1 else 1
+        pendingRole = computed
+        if (pendingRounds >= ROLE_HOLD_ROUNDS) {
+            role = computed
+            pendingRole = null
+            pendingRounds = 0
+        }
+    }
 
     /** One-line-loggable snapshot of a [recompute]. */
     data class Summary(
@@ -127,5 +162,7 @@ class PersistenceCoordinator(
 
     companion object {
         const val DEFAULT_RECENT_PEER_LIMIT = 16
+        /** Recompute rounds (12 s each) a new role must hold before the radio sees it. */
+        const val ROLE_HOLD_ROUNDS = 2
     }
 }

@@ -59,12 +59,6 @@ class PersistenceReconciler(private val holdRounds: Int = 3) {
 
         return PlanDelta(toAdd = toAdd, toRemove = toRemove)
     }
-
-    /** Force-drop a link immediately (e.g. peer confirmed gone from BLE). */
-    fun forget(link: Link): Boolean {
-        absentStreak.remove(link)
-        return active.remove(link)
-    }
 }
 
 /** Links to open ([toAdd]) and close ([toRemove]) since the last reconcile. */

@@ -1,7 +1,6 @@
 package com.rumor.mesh.core.routing
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,14 +58,5 @@ class PersistenceReconcilerTest {
         r.reconcile(plan("a" to "b", "c" to "d"))
         val steady = r.reconcile(plan("a" to "b", "c" to "d"))
         assertTrue(steady.isEmpty)
-    }
-
-    @Test
-    fun `forget drops a link immediately`() {
-        val r = PersistenceReconciler(holdRounds = 5)
-        r.reconcile(plan("a" to "b"))
-        assertTrue(r.forget(Link.of("a", "b")))
-        assertTrue(r.activeLinks().isEmpty())
-        assertFalse("forgetting an absent link reports no change", r.forget(Link.of("x", "y")))
     }
 }
