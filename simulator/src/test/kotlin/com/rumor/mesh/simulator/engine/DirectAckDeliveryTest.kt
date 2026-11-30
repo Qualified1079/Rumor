@@ -50,8 +50,13 @@ class DirectAckDeliveryTest {
             awaitUntil { b.knownMessages().any { it.id == dm.id } }
 
             // B's auto-composed ACK sits in B's scheduler; drain it into the repo
-            // so the return exchange can offer it.
-            b.flushSchedulerToRepo()
+            // so the return exchange can offer it. The ACK is composed after the DM
+            // reaches B's inbox, asynchronously, so drain until it shows up: one
+            // drain right after arrival raced it under suite load.
+            awaitUntil(what = "B's auto-composed DIRECT_ACK") {
+                b.flushSchedulerToRepo()
+                b.knownMessages().any { it.type == MessageType.DIRECT_ACK }
+            }
             val ackOnB = b.knownMessages().firstOrNull { it.type == MessageType.DIRECT_ACK }
             assertTrue("B must have auto-composed a DIRECT_ACK on receipt", ackOnB != null)
             assertEquals("ACK must reference the acked DM id", dm.id, ackOnB!!.payload?.content)
