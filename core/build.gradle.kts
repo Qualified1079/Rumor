@@ -1,6 +1,7 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("info.solidsoft.pitest")
 }
 
 java {
@@ -70,4 +71,33 @@ tasks.test {
     inputs.dir(rootProject.file("simulator/src/main"))
     // AsciiTestNamesTest scans every module's test sources.
     listOf("simulator", "node", "app").map { rootProject.file("$it/src/test") }.filter { it.exists() }.forEach { inputs.dir(it) }
+}
+
+// Mutation testing: `./gradlew :core:pitest` (report: core/build/reports/pitest/).
+// PIT makes small changes to the code (flips a condition, drops a call, alters
+// a return) and reruns the tests that cover it; a change no test notices is a
+// gap in the tests. Scoped by package because a whole-module run takes hours:
+// `-Ppit.target=com.rumor.mesh.core.protocol` (comma-separated) to aim it; an
+// entry with its own `*` is used as is (`...routing.PresenceReplyGate*`).
+pitest {
+    pitestVersion.set("1.15.8")
+    junit5PluginVersion.set("1.2.1")
+    val target = (findProperty("pit.target") as String?)
+        ?: "com.rumor.mesh.core.routing,com.rumor.mesh.core.transport.lan"
+    fun globs(list: String) = list.split(',').map { it.trim() }.map { if ('*' in it) it else "$it.*" }
+    targetClasses.set(globs(target))
+    // Tests in the same packages by default: PIT first runs every selected test
+    // once for coverage, and all of :core (fuzz + real-socket tests) takes too
+    // long for that. Widen with -Ppit.tests=com.rumor.mesh.core when needed.
+    val tests = (findProperty("pit.tests") as String?) ?: target
+    targetTests.set(globs(tests))
+    // Jazzer @FuzzTest classes instrument the whole classpath on load.
+    excludedTestClasses.set(listOf("*Fuzz*"))
+    // Kotlin's compiler-inserted null checks and serializers are not our logic.
+    avoidCallsTo.set(setOf("kotlin.jvm.internal"))
+    excludedClasses.set(listOf("*\$\$serializer", "*\$Companion"))
+    threads.set(4)
+    outputFormats.set(listOf("HTML", "XML"))
+    timestampedReports.set(false)
+    timeoutConstInMillis.set(10_000)
 }
