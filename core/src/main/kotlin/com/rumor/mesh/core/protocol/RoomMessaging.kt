@@ -129,6 +129,11 @@ internal class RoomMessaging(
         encryptedRoomKey: String,
         expiresAtMs: Long,
     ): RumorMessage? {
+        // O112: the id is typed or pasted by a moderator; junk would enter every roster.
+        if (!CryptoManager.isValidUserId(invitedUserId)) {
+            RumorLog.w(TAG, "Refusing to compose ROOM_INVITE: not a userId")
+            return null
+        }
         val identity = identityProvider.identity.value ?: return null
         if (roomRepo?.isModerator(roomId, identity.userId) == false) {
             RumorLog.w(TAG, "Refusing to compose ROOM_INVITE: not a moderator of ${roomId.take(8)}…")
@@ -164,6 +169,10 @@ internal class RoomMessaging(
         target: String,
         reason: String? = null,
     ): RumorMessage? {
+        if (kind.targetsUser() && !CryptoManager.isValidUserId(target)) {
+            RumorLog.w(TAG, "Refusing to compose ROOM_ACTION $kind: target is not a userId")
+            return null
+        }
         val identity = identityProvider.identity.value ?: return null
         if (roomRepo?.isModerator(roomId, identity.userId) == false) {
             RumorLog.w(TAG, "Refusing to compose ROOM_ACTION: not a moderator of ${roomId.take(8)}…")
@@ -414,6 +423,7 @@ internal class RoomMessaging(
             MessageType.ROOM_INVITE -> {
                 val inv = runCatching { WireJson.decodeFromString<RoomInvite>(json) }.getOrNull() ?: return
                 if (inv.moderatorId != msg.senderId) return
+                if (!CryptoManager.isValidUserId(inv.invitedUserId)) return
                 val signed = roomInviteSignableBytes(
                     inv.roomId, inv.invitedUserId, inv.encryptedRoomKey, inv.expiresAtMs, inv.moderatorId,
                 )
@@ -437,6 +447,7 @@ internal class RoomMessaging(
             MessageType.ROOM_ACTION -> {
                 val a = runCatching { WireJson.decodeFromString<RoomAction>(json) }.getOrNull() ?: return
                 if (a.moderatorId != msg.senderId) return
+                if (a.kind.targetsUser() && !CryptoManager.isValidUserId(a.target)) return
                 val signed = roomActionSignableBytes(
                     a.roomId, a.kind, a.target, a.reason, a.moderatorId, a.takenAtMs,
                 )
@@ -565,3 +576,5 @@ internal class RoomMessaging(
         }
     }
 }
+
+private fun RoomActionKind.targetsUser(): Boolean = this != RoomActionKind.REMOVE_MESSAGE
