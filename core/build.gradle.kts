@@ -84,7 +84,10 @@ pitest {
     junit5PluginVersion.set("1.2.1")
     val target = (findProperty("pit.target") as String?)
         ?: "com.rumor.mesh.core.routing,com.rumor.mesh.core.transport.lan"
-    fun globs(list: String) = list.split(',').map { it.trim() }.map { if ('*' in it) it else "$it.*" }
+    // A bare class name (last segment capitalised) also matches its nested classes; a package gets `.*`.
+    fun globs(list: String) = list.split(',').map { it.trim() }.map {
+        when { '*' in it -> it; it.substringAfterLast('.').first().isUpperCase() -> "$it*"; else -> "$it.*" }
+    }
     targetClasses.set(globs(target))
     // Tests in the same packages by default: PIT first runs every selected test
     // once for coverage, and all of :core (fuzz + real-socket tests) takes too

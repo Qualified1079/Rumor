@@ -45,4 +45,28 @@ class PresenceReplyGateTest {
         assertTrue(gate.shouldReply("b", peerWasFresh = false))
         assertFalse(gate.shouldReply("a", peerWasFresh = false))
     }
+
+    @Test
+    fun `cooldown is measured from the last reply, not from clock zero`() {
+        now = 1_000_000
+        assertTrue(gate.shouldReply("a", peerWasFresh = false))
+        now += 60_000
+        assertFalse(gate.shouldReply("a", peerWasFresh = false))
+        now += 60_000
+        assertTrue(gate.shouldReply("a", peerWasFresh = false))
+    }
+
+    @Test
+    fun `the peer map is bounded and evicts the oldest`() {
+        val small = PresenceReplyGate(clock = Clock { now }, cooldownMs = 120_000L, maxPeers = 2)
+        assertTrue(small.shouldReply("a", peerWasFresh = false))
+        assertTrue(small.shouldReply("b", peerWasFresh = false))
+        // Two peers fit: both still in cooldown.
+        assertFalse(small.shouldReply("a", peerWasFresh = false))
+        assertFalse(small.shouldReply("b", peerWasFresh = false))
+        assertTrue(small.shouldReply("c", peerWasFresh = false))
+        // "a" was oldest and is forgotten; "b" and "c" are kept.
+        assertTrue(small.shouldReply("a", peerWasFresh = false))
+        assertFalse(small.shouldReply("c", peerWasFresh = false))
+    }
 }
