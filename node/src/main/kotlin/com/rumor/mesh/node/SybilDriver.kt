@@ -30,7 +30,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * O127 amplification harness (TEST INSTRUMENT — not a product surface).
@@ -61,14 +60,10 @@ class SybilDriver(
             val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val result = try {
                 val engine = miniEngine(id, scope)
+                // Enqueued synchronously; no wait. Polling the offer to check would
+                // drain it: the scheduler's take() is destructive.
                 val beacon = engine.composeSelfPresence(UserMode.MOBILE)
-                // The beacon must be in the offer before the session opens, or the
-                // session carries nothing and measures nothing.
-                val queued = beacon != null && withTimeoutOrNull(2_000) {
-                    while (engine.messagesForExchange(targetIp).none { it.id == beacon.id }) delay(10)
-                    true
-                } == true
-                if (queued) runCatching { deliverOne(id, engine) }.getOrNull() else null
+                if (beacon != null) runCatching { deliverOne(id, engine) }.getOrNull() else null
             } finally {
                 scope.cancel()
             }
