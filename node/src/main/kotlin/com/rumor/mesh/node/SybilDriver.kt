@@ -27,8 +27,10 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * O127 amplification harness (TEST INSTRUMENT — not a product surface).
@@ -56,13 +58,22 @@ class SybilDriver(
         var gotSolicitReply = 0
         for (i in 1..count) {
             val id = ephemeralIdentity()
-            val engine = miniEngine(id)
-            // Compose one SELF_PRESENCE from this brand-new identity.
-            engine.composeSelfPresence(UserMode.MOBILE)
-            // Give the scheduler a tick to enqueue it.
-            delay(30)
-            val result = runCatching { deliverOne(id, engine) }.getOrNull()
-            if (result != null) {
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            val result = try {
+                val engine = miniEngine(id, scope)
+                val beacon = engine.composeSelfPresence(UserMode.MOBILE)
+                // The beacon must be in the offer before the session opens, or the
+                // session carries nothing and measures nothing.
+                val queued = beacon != null && withTimeoutOrNull(2_000) {
+                    while (engine.messagesForExchange(targetIp).none { it.id == beacon.id }) delay(10)
+                    true
+                } == true
+                if (queued) runCatching { deliverOne(id, engine) }.getOrNull() else null
+            } finally {
+                scope.cancel()
+            }
+            // A session that sent nothing did not deliver the beacon.
+            if (result != null && result.messagesSent > 0) {
                 delivered++
                 // Did the phone hand us a SELF_PRESENCE back in-session?
                 val replies = result.messagesReceived.count { it.type == MessageType.SELF_PRESENCE }
@@ -72,7 +83,7 @@ class SybilDriver(
                         "recv=${result.messagesReceived.size} presenceBack=$replies",
                 )
             } else {
-                println("SYBIL[$i/${count}] id=${id.userId.take(8)} — session failed")
+                println("SYBIL[$i/${count}] id=${id.userId.take(8)} — not delivered")
             }
             if (delayMs > 0) delay(delayMs)
         }
@@ -84,8 +95,14 @@ class SybilDriver(
 
     private suspend fun deliverOne(id: LocalIdentity, engine: GossipEngine): GossipSession.SessionResult? {
         val socket = Socket()
-        socket.connect(InetSocketAddress(targetIp, targetPort), 4000)
-        socket.tcpNoDelay = true
+        try {
+            socket.connect(InetSocketAddress(targetIp, targetPort), 4000)
+            socket.tcpNoDelay = true
+        } catch (e: Exception) {
+            // GossipSession closes the socket once it runs; before that it is ours.
+            socket.close()
+            throw e
+        }
         val session = GossipSession(
             socket = socket,
             localUserId = id.userId,
@@ -114,7 +131,7 @@ class SybilDriver(
     }
 
     /** Minimal engine just to compose a correctly-signed SELF_PRESENCE. */
-    private fun miniEngine(id: LocalIdentity): GossipEngine {
+    private fun miniEngine(id: LocalIdentity, scope: CoroutineScope): GossipEngine {
         val provider = object : IdentityProvider {
             override val identity = kotlinx.coroutines.flow.MutableStateFlow<LocalIdentity?>(id)
             override val isUnlocked = true
@@ -136,7 +153,7 @@ class SybilDriver(
             ),
             scheduler = Scheduler(),
             inboxFilter = PermissiveInboxFilter(),
-            scope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+            scope = scope,
         )
     }
 }

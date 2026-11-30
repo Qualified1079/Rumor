@@ -56,6 +56,8 @@ class StatusServer(
     }
 
     fun start() {
+        // A second server would hold the port with nothing able to stop it.
+        if (server != null) return
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
         s.createContext("/") { ex ->
             val bytes = renderHtml().toByteArray()

@@ -25,12 +25,12 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 /**
  * O106 headless test node: the real protocol stack (`:core` engine +
@@ -141,32 +141,53 @@ fun main(args: Array<String>) {
         // LAN-only host: no P2P group to realize.
         backboneRealizer = {},
     )
-    check(runtime.start(scope)) { "runtime refused to start (identity locked?)" }
+    // Teardown runs once, from whichever comes first: "quit", a failed start, or
+    // the JVM shutdown hook. Detached (systemd, `&`) the main thread is parked on
+    // stdin EOF, so SIGTERM reaches only the hook; without it the debounced HLC
+    // value and the LAN goodbye were lost.
+    val stopped = AtomicBoolean(false)
+    fun shutdown() {
+        if (!stopped.compareAndSet(false, true)) return
+        println("shutting down…")
+        // Each step alone: a throwing one must not skip the HLC flush.
+        runCatching { status.stop() }
+        runCatching { lan.stop() }
+        runCatching { runtime.stop() }
+        scope.cancel()
+    }
+    Runtime.getRuntime().addShutdownHook(Thread({ shutdown() }, "rumor-node-shutdown"))
 
-    scope.launch {
-        lan.exchangeResults.collect { r ->
-            // feedsCoordinator=false — same O93 rule as the Android host.
-            runtime.onExchange(r, feedsCoordinator = false)
-            status.record(
-                "EXCHANGE peer=${r.peerUserId.take(12)}… sent=${r.messagesSent} " +
-                    "recv=${r.messagesReceived.size} bytes=${r.bytesTransferred} ${r.durationMs}ms",
-            )
+    try {
+        check(runtime.start(scope)) { "runtime refused to start (identity locked?)" }
+
+        scope.launch {
+            lan.exchangeResults.collect { r ->
+                // feedsCoordinator=false — same O93 rule as the Android host.
+                runtime.onExchange(r, feedsCoordinator = false)
+                status.record(
+                    "EXCHANGE peer=${r.peerUserId.take(12)}… sent=${r.messagesSent} " +
+                        "recv=${r.messagesReceived.size} bytes=${r.bytesTransferred} ${r.durationMs}ms",
+                )
+            }
         }
-    }
 
-    lan.start(bindAddress, opts.lanPort)
-    // Directly dial any --peer endpoints (deterministic topology; no mDNS needed).
-    for (p in opts.peers) {
-        val (h, port) = p.split(":").let { it[0] to it[1].toInt() }
-        lan.onPeerLocated("peer-$p", InetAddress.getByName(h), port)
+        lan.start(bindAddress, opts.lanPort)
+        // Directly dial any --peer endpoints (deterministic topology; no mDNS needed).
+        for (p in opts.peers) {
+            val (h, port) = p.split(":").let { it[0] to it[1].toInt() }
+            lan.onPeerLocated("peer-$p", InetAddress.getByName(h), port)
+        }
+        status.start()
+    } catch (t: Throwable) {
+        shutdown()
+        throw t
     }
-    status.start()
     println("LAN transport on ${bindAddress.hostAddress} — status page http://127.0.0.1:${opts.httpPort}/")
     println("Type to broadcast, 'quit' to stop. (EOF = headless: keeps running until killed.)")
 
     // Console loop: any line broadcasts, "quit" exits. stdin EOF means we're
-    // running detached (systemd, `&`, redirected) — park forever; the process
-    // is stopped by signal, and in-memory state has nothing to flush.
+    // running detached (systemd, `&`, redirected) — park forever; a signal ends
+    // the process through the shutdown hook.
     while (true) {
         val line = readLine() ?: run { Thread.currentThread().join(); null } ?: break
         val text = line.trim()
@@ -177,11 +198,7 @@ fun main(args: Array<String>) {
         }
     }
 
-    println("shutting down…")
-    status.stop()
-    lan.stop()
-    runtime.stop()
-    runBlocking { scope.cancel() }
+    shutdown()
 }
 
 private data class Opts(

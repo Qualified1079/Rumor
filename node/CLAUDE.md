@@ -6,4 +6,4 @@ Headless JVM runtime (O106): `LanTransport`, in-memory repos, HTTP status page. 
 - `SybilDriver` (`node --sybil`) is an attack tool and is allowed a deliberately bare engine. It exists so adversarial input reaches a real node over the real wire.
 - Status page: `http://127.0.0.1:8180/`, with room controls at `/act/<create|join|invite|post|act>` and `/rooms`. Windows launcher: `scripts/rumor-node.cmd` (runs `node/build/libs/node.jar`).
 - The user's PC has Ethernet only, no Wi-Fi adapter: a phone must be on the same LAN subnet for the LAN path, and Wi-Fi Direct to the PC is impossible.
-- No shutdown hook yet (O247), and `LanTransport` start/stop has no generation token (O230); keep those in mind before relying on restart behaviour.
+- Teardown is one idempotent `shutdown()` in `Main.kt`, run by "quit", a failed start, or the JVM shutdown hook (SIGTERM). `LanTransport` start/stop still has no generation token (O230), so a stop racing a start can leave its socket bound; keep that in mind before relying on restart behaviour.
