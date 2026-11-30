@@ -3,7 +3,6 @@ package com.rumor.mesh.service
 import com.rumor.mesh.core.logging.RumorLog
 import com.rumor.mesh.core.model.ContentType
 import com.rumor.mesh.core.model.RumorMessage
-import com.rumor.mesh.plugin.PluginDescriptor
 
 /**
  * Holds the live [MeshController] handed out by [MeshService]'s binder.
@@ -53,8 +52,5 @@ class MeshControllerHolder {
         override fun triggerActiveScan() { dropped("active scan") }
         override fun isServiceRunning(): Boolean = false
         override fun sentPlaintextFor(messageId: String): String? = null
-        override fun availablePlugins(): List<PluginDescriptor> = emptyList()
-        override fun isPluginEnabled(pluginId: String): Boolean = false
-        override fun setPluginEnabled(pluginId: String, enabled: Boolean) {}
     }
 }

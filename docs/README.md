@@ -10,7 +10,7 @@ One line each so nobody has to open a file to find out it was the wrong one. Sta
 | `SIMULATOR_TESTING.md` | writing any `:simulator` or `:core` scenario test |
 | `RENAMED_FIELDS_NEVER_REUSE.md` | touching a wire format, domain tag, `_ext` key or `MessageType` name |
 | `wire-format.md` | reading or changing what goes on the wire |
-| `BRIDGING.md` | any Meshtastic/MeshCore bridge work, especially encrypted bridging (O5) |
+| `shelved/bridging/` | bridging to Meshtastic/MeshCore, shelved 2026-11-30: the code, the design doc and the backlog rows, if it is ever revived |
 | `O79_PROTOCOL_SPEC.md`, `ROOMS_THREAT_MODEL.md` | Rooms work |
 | `MULTI_INSTANCE_COORDINATION.md` | another instance may be working on the same branch |
 | `BUG_HISTORY.md` | touching `:app` tests, Room entities, or a file that exists in two modules |

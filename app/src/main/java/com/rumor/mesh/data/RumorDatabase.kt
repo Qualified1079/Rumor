@@ -65,8 +65,10 @@ import com.rumor.mesh.BuildConfig
     //      came back VERIFIED, so a BRIDGED message became re-relayable.
     // v13: added RoomEntity + RoomRosterEntity (O187) — room metadata and the
     //      moderator/member/ban roster RoomAuthorityResolver reads.
+    // v14: dropped MessageEntity.trustLevel — only bridged traffic was ever
+    //      not VERIFIED, and bridging was removed (docs/shelved/bridging).
     // Dev uses fallbackToDestructiveMigration so no migration code needed.
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

@@ -42,7 +42,6 @@ import com.rumor.mesh.ui.messages.ThreadScreen
 import com.rumor.mesh.ui.navigation.Screen
 import com.rumor.mesh.ui.navigation.bottomNavItems
 import com.rumor.mesh.ui.onboarding.OnboardingScreen
-import com.rumor.mesh.ui.plugins.PluginsScreen
 import com.rumor.mesh.ui.settings.ChangePassphraseScreen
 import com.rumor.mesh.ui.settings.SettingsScreen
 import com.rumor.mesh.ui.transfers.TransfersScreen
@@ -309,7 +308,6 @@ private fun RumorApp(identityManager: IdentityManager) {
             }
             composable(Screen.Settings.route) {
                 SettingsScreen(
-                    onOpenPlugins      = { navController.navigate(Screen.Plugins.route) },
                     onOpenInboxPolicy  = { navController.navigate(Screen.InboxPolicy.route) },
                     onOpenBlocks       = { navController.navigate(Screen.Blocks.route) },
                     onOpenTransfers    = { navController.navigate(Screen.Transfers.route) },
@@ -336,7 +334,6 @@ private fun RumorApp(identityManager: IdentityManager) {
             composable(Screen.DebugMetrics.route) {
                 DebugMetricsScreen(onBack = { navController.popBackStack() })
             }
-            composable(Screen.Plugins.route) { PluginsScreen() }
             composable(Screen.InboxPolicy.route) { InboxPolicyScreen() }
             composable(Screen.ChangePassphrase.route) {
                 ChangePassphraseScreen(onBack = { navController.popBackStack() })

@@ -305,7 +305,7 @@ class SimWorld(val params: SimParamRegistry) {
                     largeFraction > 0 && rng.nextDouble() < largeFraction -> emitLarge(node, profile, rng)
                     else -> {
                         val msg = gen.generate(rng)
-                        node.gossipEngine.injectFromPlugin(msg, "sim-generator")
+                        node.seedKnown(msg)
                         node.recordProcessed()
                     }
                 }

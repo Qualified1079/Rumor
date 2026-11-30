@@ -35,3 +35,9 @@ Also: `DirectAckDeliveryTest` race fixed (it drained B's scheduler once before t
 Tier 1 left is O208 (needs ~10 green real-wire CI runs), O209 (doc), and the large `[PART]` rows (O80/O93/O98/O100/O106/O107). Tier 2 code rows next: O243 (passphrase change zeroes the live key), O48 (bridge-asserted pubkey), O112 (hostile-input sweep), O232 (send-side transfer lifecycle).
 
 **Needs the user:** O253 (liveness window values), O173 (sybil-capture decision).
+
+## Later the same day: bridging shelved (user decision)
+
+The user shelved Meshtastic/MeshCore bridging before v1 ("clean break"). Everything bridge-only is in `docs/shelved/bridging/` (code at original paths, `BRIDGING.md`, 16 backlog rows plus O47). Its README lists what was cut from shared code; `4b7cf61` is the last commit with bridging in place.
+Effects: there is no unsigned ingest path any more (`SourceInvariantTest` invariant 1 pins it). `TrustLevel` is gone, and Room is v14 (`trustLevel` column dropped; debug builds wipe messages on upgrade). `:app` unit tests are plain JUnit 4 again.
+**Open question for the user:** the Tier 3 "plugin platform chain" rows (O15 O23 O24 O25 O26 O49 O50 O81 O88, plus O54 and O103) describe a plugin system whose only code went into the shelf. They are still open.

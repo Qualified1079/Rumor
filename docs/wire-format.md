@@ -60,7 +60,7 @@ Json {
 
 ### 1.3 Forward-compat: `_ext`
 
-Every top-level wire object (`GossipPacket.*`, `RumorMessage`, `Blocklist`, `BlocklistDiff`, `BridgeVouchedPayload`, `SelfPresencePayload`, `RbsrFrameWire.*`, `TransferMetadata`, `Chunk`, `ChunkRequest`) reserves a field:
+Every top-level wire object (`GossipPacket.*`, `RumorMessage`, `Blocklist`, `BlocklistDiff`, `SelfPresencePayload`, `RbsrFrameWire.*`, `TransferMetadata`, `Chunk`, `ChunkRequest`) reserves a field:
 
 ```jsonc
 "_ext": { "<key>": <any JSON> } | null
@@ -350,27 +350,17 @@ Signed bytes deliberately exclude:
 | `"priority_link_request"` | Request a persistent-priority connection. Routed as DM. |
 | `"priority_link_accept"` | Accept a priority-link request. Routed as DM. |
 | `"self_presence"` | O30/O57 self-presence beacon. See §4.2. |
-| `"bridge_vouched"` | O17 bridge-vouched cross-network content. See §4.3. |
 | `"transfer_cancel"` | O18 receiver-cancel for in-flight chunked transfer. Routed as DM. |
-| `"message_delete"` | O40 signed delete-on-ACK request. See §4.5. |
-| `"keyword_filter_publish"` | O67 signed keyword-filter list snapshot. See §4.6. |
-| `"prekey_publish"` | O38 signed short-lived recipient prekey broadcast. See §4.7. |
-| `"room_message"` | O79 room-addressed message. Routing tag in `_ext.rt`; payload is plaintext (OPEN) or a JSON-serialised `MultiRecipientEnvelope` in `encryptedPayload` (ENCRYPTED). See §4.8. |
+| `"message_delete"` | O40 signed delete-on-ACK request. See §4.4. |
+| `"keyword_filter_publish"` | O67 signed keyword-filter list snapshot. See §4.5. |
+| `"prekey_publish"` | O38 signed short-lived recipient prekey broadcast. See §4.6. |
+| `"room_message"` | O79 room-addressed message. Routing tag in `_ext.rt`; payload is plaintext (OPEN) or a JSON-serialised `MultiRecipientEnvelope` in `encryptedPayload` (ENCRYPTED). See §4.7. |
 
 ### 3.4 `payload` vs `encryptedPayload`
 
 - `BROADCAST`: `payload` set, `encryptedPayload = null`.
 - `DIRECT`: `encryptedPayload` set (base64 AES-256-GCM ciphertext), `payload = null`, `recipientId` set.
 - All other types: payload is type-specific (often a JSON-encoded `MessagePayload` with `contentType = CONTROL`).
-
-### 3.5 `TrustLevel` (NOT on the wire)
-
-`TrustLevel` is a per-hop receiver-decided value:
-- `VERIFIED` — outer signature checked against `senderPublicKey`.
-- `BRIDGE_VOUCHED` — outer signature is by a bridge node's key; payload is foreign-network content.
-- `BRIDGED` — message came from a local bridge plugin via `MessageSource.LOCAL_BRIDGE`. **Never re-relayed.**
-
-It is intentionally not `@Serializable` and never crosses the wire. A peer cannot assert its own trust level.
 
 ---
 
@@ -437,25 +427,7 @@ Subscribers MUST verify the signature using `publisherId`'s known public key (TO
 - `recentlyExchangedWith` is the O31 route-advertisement list. Limit ~20 entries; sender's choice to opt-in per contact.
 - INFRASTRUCTURE traffic class, short TTL (≤ `MAX_BROADCAST_HOPS`).
 
-### 4.3 Bridge-vouched (O17)
-
-`MessageType.BRIDGE_VOUCHED`:
-
-```json
-{
-  "originNetwork": "meshtastic" | "meshcore" | "<other>",
-  "originSenderId": "<network-specific>",
-  "originSignatureIfAny": "<base64> | null",
-  "payload": "<opaque base64 bytes from origin network>",
-  "_ext": null
-}
-```
-
-Outer `RumorMessage.signature` is by the **bridge's** Rumor Ed25519 key. The bridge vouches for delivery only, NOT for content authenticity. Trust level on receipt is `BRIDGE_VOUCHED` (not `VERIFIED`); display layer renders distinctly (O47).
-
-Per-bridge trust toggles (receivers decide which bridges they accept vouching from) are a receiver-local policy, not on the wire.
-
-### 4.4 Chunked transfer (O16, O18)
+### 4.3 Chunked transfer (O16, O18)
 
 `TransferMetadata` (sent first, then chunks):
 
@@ -517,7 +489,7 @@ on. `transferId` remains the per-send session id. Nullable for backward compat.
 
 All four are wrapped in `MessagePayload(contentType = CONTROL, content = WireJson.encodeToString(…))`. The `RumorMessage.signature` covers the JSON-encoded content string verbatim.
 
-### 4.5 Message delete (O40)
+### 4.4 Message delete (O40)
 
 Signed delete-on-ACK request. `payload` is `MessagePayload(CONTROL, content = WireJson.encodeToString(MessageDeletePayload(messageId, issuerPublicKey, signature)))`.
 
@@ -531,7 +503,7 @@ Signed delete-on-ACK request. `payload` is `MessagePayload(CONTROL, content = Wi
 
 Domain-tagged signable bytes prefix: `"rumor-message-delete-v1:"`. Receivers verify (a) `issuerPublicKey` hashes to either the target message's `senderId` or `recipientId`, (b) signature verifies over the canonical bytes. Honoring relays purge the targeted message; deleted id stays in the dedup set to prevent re-ingestion.
 
-### 4.6 Keyword filter publish (O67)
+### 4.5 Keyword filter publish (O67)
 
 Signed keyword-filter list snapshot. `payload` is `MessagePayload(CONTROL, content = WireJson.encodeToString(KeywordFilterList(…)))`.
 
@@ -539,7 +511,7 @@ Domain-tagged signable bytes prefix: `"rumor-keyword-filter-v1:"`. Subscribers v
 
 See `core/model/KeywordFilter.kt` for the full data shape (`FilterEntry`, `FilterAction.{WARN,BLOCK}`, `MatchKind.{SUBSTRING_CI,SUBSTRING_CS,WORD_CI}`, optional `userIdAllowlist`).
 
-### 4.7 Prekey publish (O38)
+### 4.6 Prekey publish (O38)
 
 Signed short-lived recipient prekey broadcast. Sender publishes prekeys for receiver-side forward secrecy; future DM senders DH against the freshest valid prekey instead of the long-term static.
 
@@ -556,7 +528,7 @@ Signed short-lived recipient prekey broadcast. Sender publishes prekeys for rece
 
 Domain-tagged signable bytes prefix: `"rumor-prekey-v1:"`. Field order in the canonical signable bytes binds publisherId + publisherPublicKey + prekeyPublic + validity window — a relay extending the window, swapping the prekey, or substituting another publisher's identity all break the sig.
 
-### 4.8 Room message (O79)
+### 4.7 Room message (O79)
 
 Room-addressed message. Two modes:
 
@@ -608,7 +580,6 @@ This table is the union of every tag emitted by `:core` commonMain code. Drift g
 | `"rumor-hello-v2:"` | HELLO v2 challenge: v1 fields + `recentlyExchangedWith` (route-adv-v1) | `helloChallengeBytesV2` |
 | `"rumor-blocklist-v1:"` | Full blocklist snapshot | `blocklistSignableBytes` |
 | `"rumor-blocklist-diff-v1:"` | Blocklist diff | `blocklistDiffSignableBytes` |
-| `"rumor-bridge-vouched-v1:"` | BRIDGE_VOUCHED outer bridge signature (foreign-network delivery vouch) | `bridgeVouchedSignableBytes` |
 | `"rumor-message-delete-v1:"` | MESSAGE_DELETE issuer signature (O40) | `messageDeleteSignableBytes` |
 | `"rumor-keyword-filter-v1:"` | KEYWORD_FILTER_PUBLISH publisher signature (O67) | `KeywordFilter.kt` |
 | `"rumor-prekey-v1:"` | PREKEY_PUBLISH publisher signature (O38) | `prekeyPublishSignableBytes` |

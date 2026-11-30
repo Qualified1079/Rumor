@@ -13,7 +13,6 @@
   },
   "assertions": [
     { "kind": "min-total-messages", "min": 5000 },
-    { "kind": "no-bridged-rerelay" },
     { "kind": "heap-bounded", "maxMb": 2048 }
   ],
   "trace": true

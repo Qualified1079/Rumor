@@ -11,7 +11,6 @@ import com.rumor.mesh.core.model.MessageType
 import com.rumor.mesh.core.model.MAX_ROUTED_HOPS
 import com.rumor.mesh.core.model.RoomActionKind
 import com.rumor.mesh.core.model.RumorMessage
-import com.rumor.mesh.core.model.TrustLevel
 import com.rumor.mesh.core.model.floodedHops
 import com.rumor.mesh.core.model.routedHops
 import com.rumor.mesh.core.model.withTtlSplit
@@ -22,8 +21,6 @@ import com.rumor.mesh.core.routing.MeshViewTracker
 import com.rumor.mesh.core.routing.OnlineStatusTracker
 import com.rumor.mesh.core.routing.TopologyTracker
 import com.rumor.mesh.core.scheduler.Scheduler
-import com.rumor.mesh.plugin.BridgedDmOutbound
-import com.rumor.mesh.plugin.DmEnvelopeRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,12 +50,10 @@ private const val PRIORITY_REQUEST_TTL_MS = 7L * 24 * 60 * 60 * 1000
  * ------
  * - [onExchange] — called by the transport layer after each peer exchange
  * - [onExchangeFailed] — called when a session failed (for canary metrics)
- * - [injectFromPlugin] — called by PluginRegistry when a bridge plugin
- *   receives a message from an external network
  *
  * Outputs
  * -------
- * - [incomingMessages] — every new message, consumed by UI and PluginRegistry
+ * - [incomingMessages] — every new message, consumed by the UI
  * - [messagesForExchange] / [knownMessageIds] — polled by the transport layer
  *   before each gossip session
  *
@@ -95,7 +90,6 @@ class GossipEngine(
     private val breadcrumbs: BreadcrumbCache? = null,
     val canaryMetrics: CanaryMetrics = CanaryMetrics(),
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
-    private val dmEnvelopeRegistry: DmEnvelopeRegistry = DmEnvelopeRegistry(),
     /**
      * Relay-batcher window. Defaults to 100-500ms wall-clock for timing-correlation
      * resistance. The simulator overrides this to a near-zero window because its
@@ -280,10 +274,6 @@ class GossipEngine(
     )
     val userSendQueued: SharedFlow<Unit> = _userSendQueued
 
-    /** Emits outbound DMs composed with a registered [DmEnvelopeRegistry] envelope. */
-    private val _outboundBridgedDm = MutableSharedFlow<BridgedDmOutbound>(extraBufferCapacity = 64)
-    val outboundBridgedDm: SharedFlow<BridgedDmOutbound> = _outboundBridgedDm
-
     /** Relayed messages are buffered here before being committed to the scheduler. */
     private val relayBatcher = RelayBatcher(
         scope = scope,
@@ -300,7 +290,7 @@ class GossipEngine(
     )
 
     private val direct = DirectMessaging(
-        identityProvider, dmEnvelopeRegistry, messageStore, scope, outbound, _userSendQueued, _outboundBridgedDm,
+        identityProvider, messageStore, scope, outbound, _userSendQueued,
     )
 
     private val presence = PresenceBeacons(identityProvider, clock, meshView, outbound)
@@ -312,10 +302,6 @@ class GossipEngine(
     private val transferControl = TransferControl(identityProvider, outbound)
 
     private val deletion = MessageDeletion(identityProvider, messageStore, outbound)
-
-    private val bridgeTraffic = BridgeTraffic(identityProvider, dmEnvelopeRegistry, clock, scope, outbound) {
-        processIncoming(it, MessageSource.LOCAL_BRIDGE, emptySet())
-    }
 
     // ── Transport intake ──────────────────────────────────────────────────────
 
@@ -370,7 +356,7 @@ class GossipEngine(
 
             for (msg in rooms.historyFirst(result.messagesReceived)) {
                 val adjusted = msg.copy(receivedAtMs = clock.now())
-                processIncoming(adjusted, MessageSource.PEER, autoRelayIds, fromPeerId = result.peerUserId)
+                processIncoming(adjusted, autoRelayIds, fromPeerId = result.peerUserId)
             }
         }
     }
@@ -385,25 +371,6 @@ class GossipEngine(
             RumorLog.d(TAG, "Exchange failed with ${peerId.take(8)}…")
         }
     }
-
-    // ── Plugin intake ─────────────────────────────────────────────────────────
-
-    fun injectFromPlugin(message: RumorMessage, sourcePluginId: String) {
-        scope.launch {
-            RumorLog.d(TAG, "Injecting from plugin $sourcePluginId: ${message.id.take(8)}…")
-            val adjusted = message.copy(receivedAtMs = clock.now())
-            processIncoming(adjusted, MessageSource.LOCAL_BRIDGE, emptySet())
-        }
-    }
-
-    fun injectBridgedDm(
-        recipientUserId: String,
-        senderUserId: String,
-        senderPubKey: ByteArray,
-        ciphertext: ByteArray,
-        envelopeId: String,
-        sourcePluginId: String,
-    ) = bridgeTraffic.injectBridgedDm(recipientUserId, senderUserId, senderPubKey, ciphertext, envelopeId, sourcePluginId)
 
     // ── Compose ───────────────────────────────────────────────────────────────
 
@@ -449,12 +416,6 @@ class GossipEngine(
     ): RumorMessage? = direct.composeDirect(recipientId, recipientPublicKey, text, replyTo, mentions, hopsToLive)
 
     fun manualRelay(msg: RumorMessage) {
-        // Same invariant as relay(): unsigned bridge traffic is never re-relayed
-        // onto the signed mesh — re-broadcasting it here would launder a foreign
-        // message this node never received over a verified link. The store-backed
-        // msg the Feed hands us carries its persisted trustLevel (O162), so this
-        // guard is meaningful even after a reload.
-        if (msg.trustLevel == TrustLevel.BRIDGED) return
         RumorLog.i(TAG, "Manual relay of ${msg.id.take(8)}")
         outbound.enqueueImmediate(messageStore.boostHopsForManualRelay(msg))
         _userSendQueued.tryEmit(Unit)
@@ -568,17 +529,6 @@ class GossipEngine(
         recentlyExchangedWith: List<String> = emptyList(),
     ): RumorMessage? = presence.composeSelfPresence(mode, recentlyExchangedWith)
 
-    fun composeBridgeVouched(
-        originNetwork: String,
-        originSenderId: String,
-        originContentType: ContentType,
-        payload: String,
-        originSignatureIfAny: String? = null,
-        receivedAtMs: Long = clock.now(),
-    ): RumorMessage? = bridgeTraffic.composeBridgeVouched(
-        originNetwork, originSenderId, originContentType, payload, originSignatureIfAny, receivedAtMs,
-    )
-
     // ── Transport supply ──────────────────────────────────────────────────────
 
     suspend fun messagesForExchange(peerUserId: String): List<RumorMessage> =
@@ -603,9 +553,6 @@ class GossipEngine(
      */
     suspend fun messagesByIds(ids: List<String>): List<RumorMessage> =
         ids.take(MAX_BY_ID_FETCH).mapNotNull { messageStore.getById(it) }
-            // Same refusal as messagesForExchange: this path reads the store
-            // directly and would otherwise hand unsigned bridge traffic to a peer.
-            .filter { it.trustLevel != TrustLevel.BRIDGED }
 
     /**
      * O92: rebuild the volatile outbound state from the durable store on mesh
@@ -656,13 +603,11 @@ class GossipEngine(
 
     private suspend fun processIncoming(
         rawMsg: RumorMessage,
-        source: MessageSource,
         autoRelayIds: Set<String>,
         /**
          * The peer userId that handed us this message, when known. Used to
          * record a breadcrumb (O29 Tier 1) — "messages to sender X are
-         * reachable via peer P." Null for locally-composed messages and
-         * for bridge-injected traffic where the concept doesn't apply.
+         * reachable via peer P." Null for locally-composed messages.
          */
         fromPeerId: String? = null,
     ) {
@@ -675,45 +620,25 @@ class GossipEngine(
         // peers re-ship the same echoes every round, forever (field-found
         // 2026-07-18: ~400KB/round between two phones, driven by the RBSR diff
         // over beacon ids the author itself never held).
-        if (source == MessageSource.PEER &&
-            rawMsg.senderId == identityProvider.identity.value?.userId
+        if (rawMsg.senderId == identityProvider.identity.value?.userId
         ) {
             messageStore.ingest(clampTtl(rawMsg), persist = false)
             return
         }
 
         val clamped = clampTtl(rawMsg)
-        // Per-transport trust gate. The BRIDGE_UNSIGNED sentinel is honored only
-        // for messages handed in by a local bridge plugin — a network peer cannot
-        // forge it to skip Ed25519 verification.
-        val bridged = source == MessageSource.LOCAL_BRIDGE && clamped.signature == BRIDGE_UNSIGNED
         val sigFailuresBefore = messageStore.sigFailureCount
-        val isNew = if (bridged) {
-            duplicateFilter.recordAndCheck(clamped.id)
-        } else {
-            // SELF_PRESENCE is ephemeral control traffic: full verify + dedup
-            // record + tracker + relay, but never archived — MeshViewTracker
-            // holds the (6-min-fresh) state it feeds, and persisting every 90s
-            // beacon made stores 99% bloat and pushed them over the RBSR gate.
-            messageStore.ingest(clamped, persist = clamped.type != MessageType.SELF_PRESENCE)
-        }
-        if (!bridged && !isNew && messageStore.sigFailureCount > sigFailuresBefore) {
+        // SELF_PRESENCE is ephemeral control traffic: full verify + dedup
+        // record + tracker + relay, but never archived — MeshViewTracker
+        // holds the (6-min-fresh) state it feeds, and persisting every 90s
+        // beacon made stores 99% bloat and pushed them over the RBSR gate.
+        val isNew = messageStore.ingest(clamped, persist = clamped.type != MessageType.SELF_PRESENCE)
+        if (!isNew && messageStore.sigFailureCount > sigFailuresBefore) {
             canaryMetrics.recordSigFailure()
         }
         canaryMetrics.recordIncoming(isDuplicate = !isNew)
         if (!isNew) return
-
-        // O17: BRIDGE_VOUCHED messages have a real outer Ed25519 (the bridge's)
-        // which has already been verified by messageStore.ingest above. The
-        // trust level reflects the foreign-content semantics, not the bridge's
-        // delivery signature. Display layer (O47) surfaces the via-bridge
-        // framing so users don't conflate this with native Rumor authenticity.
-        val finalTrust = when {
-            bridged -> TrustLevel.BRIDGED
-            clamped.type == MessageType.BRIDGE_VOUCHED -> TrustLevel.BRIDGE_VOUCHED
-            else -> TrustLevel.VERIFIED
-        }
-        val msg = clamped.copy(trustLevel = finalTrust)
+        val msg = clamped
 
         // O95: fold the sender's HLC stamp into local state — after full
         // verification (a forged message must not advance our clock) and
@@ -721,11 +646,9 @@ class GossipEngine(
         msg.hlcTimestamp?.let { hlc.update(it) }
 
         // O29 Tier 1: record a breadcrumb pointing back through the peer that
-        // delivered this message. Bridged messages are skipped because the
-        // synthetic senderId doesn't map to a Rumor-mesh path. The cost of
-        // recording every signed inbound is one upsert + prune per message —
+        // delivered this message. The cost of recording every signed inbound is one upsert + prune per message —
         // dwarfed by signature verification already done in MessageStore.ingest.
-        if (!bridged && fromPeerId != null && fromPeerId != msg.senderId) {
+        if (fromPeerId != null && fromPeerId != msg.senderId) {
             // O121(b): traversed hops = the type's own starting budget minus
             // what's left. Using the broadcast budget for DIRECTs (budget 15)
             // made every DM breadcrumb clamp to the floor — meaningless once
@@ -778,11 +701,10 @@ class GossipEngine(
         // the sender, giving them an end-to-end "delivered" signal that survives
         // low duty-cycle meshes far better than hoping for a reply. Gated on
         // recipientId == self so a relay forwarding someone else's DM never
-        // ACKs it; bridged traffic is skipped (the synthetic senderId has no
-        // Rumor-mesh return path); DIRECT_ACK itself is NOT re-ACKed, so there
+        // ACKs it; DIRECT_ACK itself is NOT re-ACKed, so there
         // is no acknowledgement loop.
         val localUserId = identityProvider.identity.value?.userId
-        if (!bridged && msg.type == MessageType.DIRECT && msg.recipientId == localUserId &&
+        if (msg.type == MessageType.DIRECT && msg.recipientId == localUserId &&
             msg.senderId != localUserId) {
             composeDirectAck(originalSenderId = msg.senderId, ackedMessageId = msg.id)
         }
@@ -886,15 +808,8 @@ class GossipEngine(
      * rather than the scheduler directly, for timing correlation resistance.
      */
     private fun relay(msg: RumorMessage, autoRelayIds: Set<String>) {
-        // Unsigned bridge traffic is never re-relayed onto the signed mesh: peers
-        // reject unverifiable messages anyway, and re-signing here would launder a
-        // foreign message into a vouch this node never made. BRIDGE_VOUCHED is
-        // explicitly allowed because the bridge's outer Rumor signature certifies
-        // delivery (not content) and is checked on every hop like any other.
-        if (msg.trustLevel == TrustLevel.BRIDGED) return
         when (msg.type) {
             MessageType.BROADCAST,
-            MessageType.BRIDGE_VOUCHED,
             // O187: room lifecycle relays broadcast-style. A roster change has
             // to reach members who were offline when it happened, or a kick/ban
             // silently fails to propagate and nodes disagree about who may post.
@@ -1010,7 +925,6 @@ class GossipEngine(
             MessageType.SELF_PRESENCE,
             MessageType.MESSAGE_DELETE,
             MessageType.PREKEY_PUBLISH,
-            MessageType.BRIDGE_VOUCHED,
             MessageType.ROOM_CREATE,
             MessageType.ROOM_INVITE,
             MessageType.ROOM_ACTION,
@@ -1036,22 +950,5 @@ class GossipEngine(
         internal const val DEFAULT_DIRECT_HOPS = 15
         internal const val MAX_BROADCAST_HOPS = DEFAULT_BROADCAST_HOPS
         internal const val MAX_DIRECT_HOPS = DEFAULT_DIRECT_HOPS
-
-        /**
-         * Sentinel placed in [RumorMessage.signature] by bridge plugins for
-         * messages carried in from a non-Rumor network. Honored only when the
-         * message arrives via [injectFromPlugin] ([MessageSource.LOCAL_BRIDGE]);
-         * over a peer transport it is treated as an invalid signature and the
-         * message is dropped.
-         */
-        const val BRIDGE_UNSIGNED = "bridge_unsigned"
     }
-}
-
-/** Ingress transport a message arrived on — determines its trust gate. */
-private enum class MessageSource {
-    /** Received from a network peer over a Rumor gossip exchange. */
-    PEER,
-    /** Handed in by a local bridge plugin from an external network. */
-    LOCAL_BRIDGE,
 }

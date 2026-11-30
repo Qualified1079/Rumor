@@ -37,13 +37,6 @@ data class RumorMessage(
      */
     @SerialName("_ext")
     val ext: Map<String, JsonElement>? = null,
-    /**
-     * How this node established trust in the message. Set by [GossipEngine] from
-     * the ingress transport — never travels on the wire, so a peer cannot assert
-     * its own trust level.
-     */
-    @kotlinx.serialization.Transient
-    val trustLevel: TrustLevel = TrustLevel.VERIFIED,
     /** Unix epoch millis when this node first saw the message. Not propagated. */
     @kotlinx.serialization.Transient
     val receivedAtMs: Long = SystemClock.now(),
@@ -134,33 +127,6 @@ fun RumorMessage.withTtlSplit(routedHops: Int, floodedHops: Int): RumorMessage {
     return copy(ext = updated)
 }
 
-/**
- * Per-hop trust in a message, decided locally from the transport it arrived on.
- * Deliberately not [Serializable] — trust is never carried in the wire format.
- */
-enum class TrustLevel {
-    /** [RumorMessage.signature] was verified against the sender's Ed25519 key. */
-    VERIFIED,
-    /**
-     * Bridge-vouched content (O17). The OUTER Rumor signature on this message
-     * is by a bridge node's long-term key — that's verified. The INNER payload
-     * is from a foreign network (Meshtastic, MeshCore, etc.) and the bridge
-     * vouches only for *having received* it, never for content authenticity.
-     * Unlike [BRIDGED], BRIDGE_VOUCHED messages relay normally so the bridge's
-     * reach extends beyond its direct peers. The display layer must surface
-     * the via-bridge framing explicitly so users don't conflate it with
-     * native Rumor authenticity (O47).
-     */
-    BRIDGE_VOUCHED,
-    /**
-     * Carried in from a non-Rumor network by a local bridge plugin; outer
-     * signature is `BRIDGE_UNSIGNED` sentinel. Never re-relayed onto the
-     * signed mesh — a BRIDGED message reaches only its bridge's direct peers.
-     * Use [BRIDGE_VOUCHED] for cross-mesh propagation.
-     */
-    BRIDGED,
-}
-
 @Serializable
 enum class MessageType {
     @SerialName("broadcast")         BROADCAST,
@@ -190,14 +156,6 @@ enum class MessageType {
      * someone else's mode for them.
      */
     @SerialName("self_presence") SELF_PRESENCE,
-    /**
-     * Bridge-vouched cross-network content (O17). Outer Rumor signature by a
-     * bridge node certifies "I received this content from {originNetwork}".
-     * Recipients verify the outer sig, set [TrustLevel.BRIDGE_VOUCHED], and
-     * allow normal relay so the bridge's reach extends beyond direct peers.
-     * Payload is a [BridgeVouchedPayload].
-     */
-    @SerialName("bridge_vouched") BRIDGE_VOUCHED,
     /**
      * Receiver-originated cancel for an in-flight chunked transfer (O18).
      * Routed as a DM to the original sender; on receipt the sender stops
@@ -433,7 +391,6 @@ val RumorMessage.trafficClass: TrafficClass
             MessageType.CHUNK             -> TrafficClass.BULK
             MessageType.BROADCAST,
             MessageType.DIRECT,
-            MessageType.BRIDGE_VOUCHED,
             MessageType.ROOM_MESSAGE -> when (payload?.contentType) {
                 ContentType.IMAGE, ContentType.VOICE, ContentType.FILE -> TrafficClass.BULK
                 ContentType.CONTROL                                    -> TrafficClass.INFRASTRUCTURE

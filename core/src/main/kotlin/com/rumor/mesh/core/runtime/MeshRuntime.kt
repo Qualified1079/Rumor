@@ -97,7 +97,7 @@ class MeshRuntime(
     /** Mode envelope's beacon interval; null falls back to the MOBILE floor. */
     private val beaconIntervalMsProvider: () -> Long? = { null },
     private val hlcStore: HlcStore? = null,
-    /** Downstream consumer of verified inbound messages (Android: PluginRegistry). */
+    /** Downstream consumer of verified inbound messages (`:node`: its log). */
     private val incomingSink: suspend (com.rumor.mesh.core.model.RumorMessage) -> Unit = {},
     /**
      * O98 Phase 3b: realize the held backbone as radio state. Android hands

@@ -7,7 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Key
@@ -27,7 +26,6 @@ import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun SettingsScreen(
-    onOpenPlugins: () -> Unit = {},
     onOpenInboxPolicy: () -> Unit = {},
     onOpenBlocks: () -> Unit = {},
     onOpenTransfers: () -> Unit = {},
@@ -86,16 +84,6 @@ fun SettingsScreen(
                 "screenshotted, recorded, or shown in Recents.",
             checked = state.blockScreenshots,
             onCheckedChange = viewModel::setBlockScreenshots,
-        )
-
-        Spacer(Modifier.height(4.dp))
-
-        // ── Plugins ───────────────────────────────────────────────────────
-        SectionHeader("Plugins")
-        SettingRow(
-            icon = Icons.Default.Extension,
-            title = "Manage plugins",
-            onClick = onOpenPlugins,
         )
 
         Spacer(Modifier.height(4.dp))

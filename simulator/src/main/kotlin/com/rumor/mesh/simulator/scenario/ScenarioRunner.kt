@@ -105,7 +105,7 @@ class ScenarioRunner {
         val finalMetrics = world.metrics.value
         val nodes = world.nodes.value
         val nodeUserId = nodes.associate { it.index to it.userId }
-        // Per node: (msgId -> RumorMessage) snapshot. Enables filtering by senderId/trustLevel.
+        // Per node: (msgId -> RumorMessage) snapshot. Enables filtering by senderId.
         val nodeMessages = nodes.associate { n -> n.index to n.knownMessages().associateBy { it.id } }
         // userId -> nodeIndex; used to map a message's senderId back to its origin cluster.
         val userIdToIndex = nodeUserId.entries.associate { (idx, uid) -> uid to idx }
@@ -241,30 +241,6 @@ class ScenarioRunner {
                         "ratio=${"%.2f".format(ratio)} min=${assertion.minRatio}",
                 )
             }
-        }
-
-        is Assertion.NoBridgedRerelay -> {
-            // Walk every node's stored messages; any BRIDGED-trust message whose
-            // recipientId doesn't match this node's own userId is a violation.
-            // Bridged DMs should only ever live on the addressed recipient.
-            val violations = mutableListOf<String>()
-            for ((idx, msgs) in nodeMessages) {
-                val myUserId = nodeUserId[idx] ?: continue
-                for ((id, m) in msgs) {
-                    if (m.trustLevel != com.rumor.mesh.core.model.TrustLevel.BRIDGED) continue
-                    if (m.recipientId != myUserId) {
-                        val originIdx = userIdToIndex[m.senderId] ?: -1
-                        violations.add("node=$idx msg=$id sender=node$originIdx recipient=${m.recipientId}")
-                        if (violations.size >= 20) break
-                    }
-                }
-                if (violations.size >= 20) break
-            }
-            AssertionResult(
-                type = "no-bridged-rerelay",
-                passed = violations.isEmpty(),
-                detail = if (violations.isEmpty()) "0 violations" else "${violations.size}+ violations: ${violations.joinToString("; ")}",
-            )
         }
 
         is Assertion.DmDelivery -> {

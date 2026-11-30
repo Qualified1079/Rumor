@@ -46,19 +46,6 @@ term in code or docs, add it here.
   connected overlay where everyone is reachable multi-hop but no device exceeds
   its Wi-Fi Direct group-size cap.
 
-## Trust & bridging
-
-- **TrustLevel** — `VERIFIED` (native, full Ed25519), `BRIDGE_VOUCHED` (foreign
-  content in a Rumor-signed envelope, relayable — O17), `BRIDGED` (foreign, never
-  re-relayed).
-- **BRIDGE_UNSIGNED** — sentinel in the signature field for bridge-injected
-  traffic; honored **only** for `LOCAL_BRIDGE` source, never over peer transport.
-- **DmEnvelope** — pluggable per-network DM crypto (O5a). **Architecture B**
-  (passthrough) = bridge sees only ciphertext; **Architecture A** =
-  decrypt-and-re-encrypt, bridge is an endpoint that can read.
-- **Vouched** — a bridge signs "I received this from network N" (delivery), *not*
-  "this content is authentic." Distinct trust level so users don't conflate them.
-
 ## Traffic & scheduling
 
 - **TrafficClass** — derived, never on the wire: `INFRASTRUCTURE` / `REALTIME`

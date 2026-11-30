@@ -37,68 +37,24 @@ class SourceInvariantTest {
     }
 
     /**
-     * **Architecture invariant 1: `TrustLevel.BRIDGED` messages are NEVER re-relayed.**
+     * **Architecture invariant 1: every inbound message is Ed25519-verified.**
      *
-     * Bridge-injected traffic carries the `BRIDGE_UNSIGNED` sentinel signature
-     * and never had a real Ed25519 sig over its content. Re-relaying it would
-     * launder unverifiable foreign-network content into the signed Rumor mesh
-     * — every honest receiver would see the bridge node as the originator with
-     * no way to detect the laundering. The relay path MUST short-circuit on
-     * BRIDGED trust before doing any work.
-     *
-     * If this test fails: a refactor moved or removed the guard. Verify
-     * `GossipEngine.relay()` still rejects BRIDGED trust before any scheduler
-     * enqueue, then update the pattern here.
+     * `processIncoming` decides `isNew` only through `messageStore.ingest`, which
+     * verifies the signature and `senderId == SHA-256(senderPublicKey)` before
+     * recording the id. Bridging once added a second branch that recorded the id
+     * without verifying (a sentinel signature, honoured only for local plugins);
+     * it was removed with bridging (docs/shelved/bridging). A new branch here is
+     * how an unverified message would get stored, relayed and shown.
      */
     @Test
-    fun `BRIDGED messages are not re-relayed`() {
-        val pattern = Regex("""if\s*\(\s*msg\.trustLevel\s*==\s*TrustLevel\.BRIDGED\s*\)\s*return""")
+    fun `processIncoming admits messages only through the verifying ingest`() {
+        val pattern = Regex("""val isNew = messageStore\.ingest\(clamped,""")
         if (!pattern.containsMatchIn(gossipEngine)) {
             fail(
                 """
-                |Could not find the `if (msg.trustLevel == TrustLevel.BRIDGED) return` guard
-                |in GossipEngine.kt. This guard prevents bridge-injected foreign-network
-                |content from being re-relayed onto the signed Rumor mesh — without it,
-                |a bridge node's identity gets attached to unverifiable content.
-                |
-                |If you refactored the guard (e.g. moved to a helper, restructured the
-                |relay path), update the regex in SourceInvariantTest after confirming
-                |the architectural property still holds.
-                |""".trimMargin()
-            )
-        }
-    }
-
-    /**
-     * **Architecture invariant 2: `BRIDGE_UNSIGNED` sentinel is honored ONLY for
-     * `MessageSource.LOCAL_BRIDGE`.**
-     *
-     * The BRIDGE_UNSIGNED string is the per-process marker that a message came
-     * from a local bridge plugin (not the network). A network peer could send
-     * a message with `signature = "BRIDGE_UNSIGNED"` and — without this gate —
-     * skip Ed25519 verification entirely. The compound check in
-     * `processIncoming` is what makes that attack impossible.
-     *
-     * If this test fails: a refactor moved or removed the AND-clause that
-     * binds BRIDGE_UNSIGNED to LOCAL_BRIDGE. Verify the per-transport trust
-     * gate still works, then update the pattern.
-     */
-    @Test
-    fun `BRIDGE_UNSIGNED is honored only from LOCAL_BRIDGE source`() {
-        val pattern = Regex(
-            """source\s*==\s*MessageSource\.LOCAL_BRIDGE\s*&&\s*\w+\.signature\s*==\s*BRIDGE_UNSIGNED"""
-        )
-        if (!pattern.containsMatchIn(gossipEngine)) {
-            fail(
-                """
-                |Could not find the per-transport trust gate
-                |  `source == MessageSource.LOCAL_BRIDGE && <msg>.signature == BRIDGE_UNSIGNED`
-                |in GossipEngine.kt. Without this AND-clause, a network peer can send
-                |`signature = "BRIDGE_UNSIGNED"` and bypass Ed25519 verification —
-                |silent acceptance of unsigned messages from the wire.
-                |
-                |If you refactored the trust check, update the regex after verifying
-                |the architectural property still holds.
+                |GossipEngine.processIncoming no longer takes `isNew` straight from
+                |`messageStore.ingest(clamped, ...)`. Any other admission path must verify
+                |the signature first; update this pattern only after confirming it does.
                 |""".trimMargin()
             )
         }
@@ -236,40 +192,6 @@ class SourceInvariantTest {
                 |after `SealedSenderKey.derive` MUST zero it before return; without
                 |this guard a memory dump recovers the per-contact tag key and the
                 |observer can match every future tag for that contact pair.
-                |""".trimMargin()
-            )
-        }
-    }
-
-    /**
-     * **Architecture invariant 6 (O121a / O5a constraint 1): `DmEnvelope.selfAuthenticating`
-     * has NO production reader until O5 DM bridging wires it — and when it does, the
-     * reader must gate on `MessageSource.LOCAL_BRIDGE`.**
-     *
-     * Today the flag is a documented contract with zero call sites; the actual
-     * security gate is invariant 2 (BRIDGE_UNSIGNED ⇒ LOCAL_BRIDGE only). The
-     * dangerous future change is someone consulting selfAuthenticating on the
-     * PEER receive path to skip Ed25519 — a downgrade attack surface. This guard
-     * pins today's emergent safety: any new production reference outside the
-     * interface definition fails the build until the author (a) implements the
-     * LOCAL_BRIDGE source gate alongside it and (b) updates this test to assert
-     * the gate's real shape instead.
-     */
-    @Test
-    fun `selfAuthenticating has no production reader outside its definition`() {
-        val roots = listOf("core/src/main", "app/src/main", "simulator/src/main", "node/src/main")
-        val offenders = roots.map { File(findRepoRoot(), it) }
-            .filter { it.isDirectory }
-            .flatMap { root -> root.walkTopDown().filter { it.extension == "kt" }.toList() }
-            .filter { it.name != "DmEnvelope.kt" && it.readText().contains("selfAuthenticating") }
-        if (offenders.isNotEmpty()) {
-            fail(
-                """
-                |`selfAuthenticating` is now referenced in production code: ${offenders.map { it.name }}.
-                |Per O5a constraint 1 it may only be honored for MessageSource.LOCAL_BRIDGE —
-                |peer transport must verify Ed25519 regardless. If you are wiring O5 DM
-                |bridging: add the source gate, then replace this guard with one asserting
-                |the gate's shape (like invariant 2 does for BRIDGE_UNSIGNED).
                 |""".trimMargin()
             )
         }

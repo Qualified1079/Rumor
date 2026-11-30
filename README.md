@@ -16,8 +16,6 @@ Messages spread like rumors — carried further by people who think they're wort
 
 **Direct messages:** Bounded hops-to-live (default 15) so a DM can't ghost-circle the network forever when the recipient is unreachable. Recipients drop the message; everyone else relays once with hops-to-live decremented.
 
-**LoRa bridges:** Meshtastic and MeshCore bridge plugins extend range to kilometers. A phone with a LoRa dongle on solar is complete infrastructure in one device.
-
 ---
 
 ## Module map
@@ -39,23 +37,21 @@ Within those modules, the internal component layers have their own strict depend
                     │
 ┌───────────────────▼─────────────────────────────┐
 │  MeshService (orchestrator)                     │  The only class that wires modules together
-│                                                 │  Lifecycle: BLE → Wi-Fi Direct → Gossip → Plugins
-└──┬──────────────┬──────────────────┬────────────┘
-   │              │                  │
-┌──▼──────┐  ┌───▼──────┐  ┌────────▼────────────┐
-│   BLE   │  │  Wi-Fi   │  │   Plugin Registry   │
-│discovery│  │  Direct  │  │                     │
-│         │  │transport │  │  ┌───────────────┐  │
-│ presence│  │          │  │  │ Meshtastic    │  │
-│  signal │  │device-   │  │  │ Bridge        │  │
-│         │  │ quirk    │  │  ├───────────────┤  │
-│         │  │ aware    │  │  │ MeshCore      │  │
-└─────────┘  └────┬─────┘  │  │ Bridge        │  │
-                  │         │  └───────────────┘  │
-                  │  PeerExchangeResult            │
-                  │         └────────────────────┬─┘
-                  │                              │
-┌─────────────────▼──────────────────────────────▼─┐
+│                                                 │  Lifecycle: BLE → Wi-Fi Direct/LAN → Gossip
+└──┬──────────────┬───────────────────────────────┘
+   │              │
+┌──▼──────┐  ┌───▼──────┐
+│   BLE   │  │  Wi-Fi   │
+│discovery│  │  Direct  │
+│         │  │transport │
+│ presence│  │          │
+│  signal │  │device-   │
+│         │  │ quirk    │
+│         │  │ aware    │
+└─────────┘  └────┬─────┘
+                  │  PeerExchangeResult
+                  │
+┌─────────────────▼────────────────────────────────┐
 │  Gossip Engine                                   │  Pure protocol logic, no radio code
 │  - Duplicate suppression (heap-sized LRU)        │
 │  - hops-to-live flood for both broadcasts and DMs         │
@@ -103,10 +99,7 @@ Within those modules, the internal component layers have their own strict depend
 | LAN transport | `core/transport/lan/` | Same-Wi-Fi mDNS + TCP path (used by `:app` and `:node`) |
 | Gossip engine | `core/protocol/` | Protocol logic, flooding, dedup, inbox filter, offer batching |
 | Routing engine | `core/routing/` | Breadcrumbs, topology, online status, persistence planner |
-| Plugin API | `app/…/plugin/` | `RumorPlugin`, `PluginContext`, `BasePlugin` |
-| Meshtastic bridge | `app/…/plugin/meshtastic/` | LoRa BLE bridge (v0.1.0, broadcast-only) |
-| MeshCore bridge | `app/…/plugin/meshcore/` | LoRa BLE bridge (v0.1.0, broadcast-only) |
-| Orchestrator | `app/…/service/MeshService.kt` | Android host of `MeshRuntime`; wires transports, plugins, lifecycle |
+| Orchestrator | `app/…/service/MeshService.kt` | Android host of `MeshRuntime`; wires transports, lifecycle |
 | Headless node | `node/…/Main.kt` | JVM host of `MeshRuntime` over the LAN transport + status page |
 | UI | `app/…/ui/` | Compose screens and ViewModels |
 
@@ -125,7 +118,6 @@ All screens are Jetpack Compose. ViewModels inject only the lowest-layer class t
 | Thread | `thread/{peerId}` | Per-peer conversation with bubble layout |
 | Contacts | `contacts` | Contact list with ONLINE/RECENTLY/AWAY badge dots |
 | Settings | `settings` | Duty cycle slider, passphrase change, debug toggle, links to sub-screens |
-| Plugins | `settings/plugins` | Enable/disable bridge plugins grouped by category |
 | Inbox policy | `settings/inbox` | Auto-accept rules and per-transfer byte cap |
 | Blocked users | `settings/blocks` | Local blocks and subscribed remote blocklists |
 | Transfers | `transfers` | Chunked file transfer history with progress indicators |
@@ -185,99 +177,6 @@ node/build/install/node/bin/node --bind <lan-ip>   # a real peer joinable by a p
 
 ---
 
-## Writing a bridge plugin
-
-A bridge plugin translates between Rumor messages and some external network — a LoRa radio, an SMS gateway, a packet radio modem, another mesh protocol. The plugin system is designed so you only need to know about three things:
-
-- `RumorMessage` — the message type
-- `BasePlugin` — the base class to extend
-- `PluginContext` — the API you get when the plugin starts
-
-### Minimal plugin
-
-```kotlin
-class MyBridge : BasePlugin() {
-
-    override val pluginId    = "my_bridge"      // unique, lowercase, underscores
-    override val displayName = "My Bridge"
-    override val version     = "1.0.0"
-
-    override fun onAttach(context: PluginContext) {
-        super.onAttach(context)                  // stores context, logs attachment
-
-        // Subscribe to incoming broadcasts and forward them to your network
-        pluginScope.launch {
-            observeIncoming()
-                .filter { it.type == MessageType.BROADCAST }
-                .collect { msg -> forwardToMyNetwork(msg) }
-        }
-
-        // Open your hardware connection
-        openConnection()
-    }
-
-    override fun onDetach() {
-        closeConnection()                        // release hardware
-        super.onDetach()                         // cancels pluginScope automatically
-    }
-
-    // Called when your external network receives a message
-    private fun onExternalMessageReceived(rawData: ByteArray) {
-        val message = RumorMessage(
-            id              = UUID.randomUUID().toString().replace("-", ""),
-            senderId        = "my_node_id",
-            senderPublicKey = "",
-            sequenceNumber  = System.currentTimeMillis(),
-            elapsedMs       = 0,
-            type            = MessageType.BROADCAST,
-            ttl             = 3,
-            payload         = MessagePayload(ContentType.TEXT, decodePayload(rawData)),
-            signature       = PluginContext.BRIDGE_UNSIGNED,  // skip Ed25519 for bridge traffic
-        )
-        sendMessage(message, sourceDescription = "my network")
-    }
-}
-```
-
-### Registering your plugin
-
-In `MeshService.startMesh()`, find the plugin registration block and add one line:
-
-```kotlin
-// ── Register bridge plugins ──────────────────────────────────────────
-pluginRegistry.register(MeshtasticBridge())
-pluginRegistry.register(MeshCoreBridge())
-pluginRegistry.register(MyBridge())          // add this
-```
-
-That's it. The registry handles attachment, lifecycle, and message routing.
-
-### PluginContext API
-
-Everything your plugin can do:
-
-```kotlin
-context.localUserId          // your own User ID (String?)
-context.localPublicKey       // your own public key, Base64 (String?)
-context.sendMessage(msg)     // inject a message into the local mesh
-context.observeIncoming()    // Flow<RumorMessage> of all incoming mesh messages
-context.contacts             // Flow<List<ContactSummary>> of known contacts
-context.log(level, message)  // write to the in-app log
-```
-
-### BasePlugin helpers
-
-`BasePlugin` wraps `PluginContext` so you can call these directly without going through `context`:
-
-```kotlin
-sendMessage(message)         // same as context.sendMessage
-observeIncoming()            // same as context.observeIncoming
-log(LogLevel.INFO, "text")   // same as context.log
-pluginScope                  // CoroutineScope cancelled automatically on onDetach
-```
-
----
-
 ## Device quirk handling
 
 BLE and Wi-Fi Direct behavior varies significantly across Android versions and OEM firmware. All known workarounds are documented in `DeviceQuirks.kt`. When you find a new device-specific bug:
@@ -327,8 +226,6 @@ RumorMessage {
 ```
 
 Signature covers everything except `receivedAtMs`, `isRead`, `wasRelayed` (local-only fields marked `@Transient`).
-
-Bridge traffic from Meshtastic/MeshCore nodes uses `signature = "bridge_unsigned"`. The gossip engine skips verification for this sentinel value.
 
 ---
 
@@ -512,40 +409,13 @@ Enable **Debug logging** in Settings to access the live **Node metrics** screen.
 
 ---
 
-## LoRa integration
-
-Two bridge plugins exist as stubs with clearly marked TODOs:
-
-- `MeshtasticBridge` — connects to Meshtastic hardware via Bluetooth serial or USB serial
-- `MeshCoreBridge` — same architecture, MeshCore wire protocol
-
-Both extend `BasePlugin`. Implementing either requires:
-1. Framing: read length-prefixed bytes from the serial stream
-2. Decoding: parse the protocol's packet format (Meshtastic uses protobufs; MeshCore has its own format)
-3. Encoding: serialize a `RumorMessage` into the protocol's packet format
-
-The bridge architecture in Rumor handles everything else.
-
-Network topology with LoRa:
-
-```
-Settlement A              Hilltop relay             Settlement B
-┌──────────┐             ┌──────────┐             ┌──────────┐
-│ Rumor    │  Wi-Fi     │ Rumor +  │  LoRa       │ Rumor    │
-│ mesh     │◄──Direct──►│ LoRa     │◄──────────►│ mesh     │
-│ (phones) │            │ bridge   │             │ (phones) │
-└──────────┘            └──────────┘             └──────────┘
-```
-
----
-
 ## Deployment notes
 
 - No carrier connectivity required. BLE and Wi-Fi Direct work on carrier-locked phones.
 - Sideload via F-Droid or direct APK. No Play Store dependency.
 - Foreground service with persistent notification keeps the gossip engine alive on Android's aggressive process management.
 - Battery optimisation exemption is surfaced automatically in Settings for OEMs known to kill background processes.
-- For relay nodes: a phone in a window plugged in permanently becomes a stable high-throughput relay automatically. Add a LoRa dongle (via the Meshtastic or MeshCore bridge) for kilometre-scale links between buildings or neighbourhoods.
+- For relay nodes: a phone in a window plugged in permanently becomes a stable high-throughput relay automatically.
 
 ### Companion apps
 
@@ -564,10 +434,9 @@ These work well alongside Rumor on the same device:
 ## Known limitations
 
 - **Persistent priority-link connection at transport layer:** The `isPriorityPeer` flag, compose/accept messages, and reconnect watcher are wired (priority peers are tracked and rediscovered with exponential backoff after a Wi-Fi Direct disconnect). What's not yet done is holding the Wi-Fi Direct group open *across* gossip-session boundaries — sessions today are still one-off exchanges, just with priority-peer-aware reconnection.
-- **LoRa bridges — DM bridging and USB transport:** `MeshtasticBridge` and `MeshCoreBridge` ship working BLE codecs (Meshtastic via `MeshPacket.decoded`, MeshCore via v3 BLE-NUS opcodes) and bridge `TEXT_MESSAGE_APP` / channel broadcasts. BRIDGE_VOUCHED (O17) is in place so bridged content can now propagate beyond direct peers when the bridge opts in to vouching. Not yet implemented: USB serial/CDC transport, DM bridging via PKC (framework in place via the pluggable `DmEnvelope` registry), multi-channel selection UI, device picker for multi-radio setups, MeshCore v1/v2 firmware fallback.
 - **Threat model and overclaims:** Rumor is not Tor and not Signal. It provides better privacy than centralized messengers (no server, no phone number, end-to-end encrypted) but weaker anonymity than Tor (a co-located observer with multiple radios can correlate traffic; userId is on the wire for signature verification). Do not use Rumor as a sole defence against a state-level adversary targeting you specifically.
 - **Forward secrecy:** sender-side FS only today — ephemeral X25519 per DM compose. Receiver-side FS (rotating recipient prekeys, O38) is the largest crypto-hygiene gap and the next protocol-level priority once an emulator-equipped session is available.
-- **UI for new features:** several new capabilities have core/protocol implementations but no UI yet — identity rotation (O41), self-presence beacons (O30/O57), transfer pause/cancel (O18), scheduled messages (O22), bridged-source labels (O47). Tracked in `CLAUDE.md`.
+- **UI for new features:** several new capabilities have core/protocol implementations but no UI yet — identity rotation (O41), self-presence beacons (O30/O57), transfer pause/cancel (O18), scheduled messages (O22). Tracked in `CLAUDE.md`.
 - **Backlog:** Living list of open items, design decisions, and completed gaps lives in `CLAUDE.md`. Notable open protocol work: receiver-side FS (O38), sealed-sender DM tags (O53), heal-storm token bucket (O43), plugin runtime loader (O15/O24/O26).
 
 ---

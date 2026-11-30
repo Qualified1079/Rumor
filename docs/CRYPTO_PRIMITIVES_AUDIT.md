@@ -25,6 +25,8 @@ no payment logic in Rumor; Rumor sees opaque blobs.
 
 End to end, the companion needs eight capabilities:
 
+**2026-11-30:** the plugin API (`PluginContext`), the `DmEnvelope` registry and `BRIDGE_VOUCHED` were removed with bridging (`docs/shelved/bridging/`). Rows 1, 2, 4 and 5 describe code that no longer exists.
+
 | # | Capability | Today's source | Status |
 |---|---|---|---|
 | 1 | Sign-with-my-identity-key (prove wallet ownership cryptographically) | `PluginContext.signWithLocalKey(bytes)` (O20 plan — surface exists, impl is post-Keystore) | **Gap (planned):** signing API was renamed at some point; `PluginContext` today exposes identity (userId, publicKey) but no `sign` method. The current Plugin scene cannot sign arbitrary bytes with the user's Ed25519. Plumbing exists in `IdentityManager`; just not exposed. **Filed as O87 below.** |

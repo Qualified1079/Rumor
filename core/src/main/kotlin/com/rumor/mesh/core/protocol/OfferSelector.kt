@@ -5,7 +5,6 @@ import com.rumor.mesh.core.logging.RumorLog
 import com.rumor.mesh.core.mode.ModeState
 import com.rumor.mesh.core.model.MessageType
 import com.rumor.mesh.core.model.RumorMessage
-import com.rumor.mesh.core.model.TrustLevel
 import com.rumor.mesh.core.model.approxWireBytes
 import com.rumor.mesh.core.model.floodedHops
 import com.rumor.mesh.core.model.routedHops
@@ -140,10 +139,6 @@ internal class OfferSelector(
         val localUserId = identityProvider.identity.value?.userId
         val routedFiltered = ArrayList<RumorMessage>(batch.size)
         for (msg in batch) {
-            // Never offer unsigned bridge traffic to peers — the store-backfill
-            // path (offerable) can surface a persisted BRIDGED message (O162)
-            // that relay() would have refused; the serve path must refuse it too.
-            if (msg.trustLevel == TrustLevel.BRIDGED) continue
             val intended = msg.intendedPeers
             if (intended != null) {
                 if (peerUserId in intended) routedFiltered.add(msg)

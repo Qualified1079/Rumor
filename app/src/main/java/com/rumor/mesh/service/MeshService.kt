@@ -29,11 +29,6 @@ import com.rumor.mesh.core.routing.TopologyTracker
 import com.rumor.mesh.core.transport.ble.BleDiscoveryManager
 import com.rumor.mesh.core.transport.wifidirect.WifiDirectTransport
 import com.rumor.mesh.data.ContactDao
-import com.rumor.mesh.plugin.PluginCatalog
-import com.rumor.mesh.plugin.PluginDescriptor
-import com.rumor.mesh.plugin.PluginRegistry
-import com.rumor.mesh.plugin.meshcore.MeshCoreBridge
-import com.rumor.mesh.plugin.meshtastic.MeshtasticBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,12 +53,6 @@ import java.util.Base64
  * 1. [BleDiscoveryManager] advertises and scans (no identity, just a signal)
  * 2. [WifiDirectTransport] handles peer connections and produces [PeerExchangeResult]s
  * 3. [GossipEngine] consumes [PeerExchangeResult]s, produces outbound messages
- * 4. [PluginRegistry] receives incoming messages and forwards them to bridge plugins
- *
- * Plugin registration
- * -------------------
- * To add a new bridge plugin, instantiate it and call [PluginRegistry.register]
- * inside [startMesh]. That's the only place you need to touch.
  */
 class MeshService : Service(), MeshController {
 
@@ -75,7 +64,7 @@ class MeshService : Service(), MeshController {
 
     /**
      * O106: the host-agnostic orchestration (reseed, purges, coordinator,
-     * beacon/recompute loops, HLC persistence, incoming→plugins). Built at
+     * beacon/recompute loops, HLC persistence). Built at
      * [startMesh] from the unlocked identity; null until the mesh is running.
      * This service is one host of it — the :node desktop runtime is another.
      */
@@ -89,8 +78,6 @@ class MeshService : Service(), MeshController {
     private val topologyTracker: TopologyTracker by inject()
     private val breadcrumbCache: BreadcrumbCache by inject()
     private val meshViewTracker: com.rumor.mesh.core.routing.MeshViewTracker by inject()
-    private val pluginRegistry: PluginRegistry by inject()
-    private val pluginCatalog: PluginCatalog by inject()
     private val modeState: ModeState by inject()
     private val modeOrchestrator: com.rumor.mesh.core.policy.ModeOrchestrator by inject()
 
@@ -165,7 +152,7 @@ class MeshService : Service(), MeshController {
 
         // §5 reentrancy guard: onStartCommand re-fires on every foreground
         // transition; without this every cycle stacked a fresh set of flow
-        // collectors (duplicate message processing, double-forwarding bridges)
+        // collectors (duplicate message processing)
         // and orphaned transport state. Latched only once identity is unlocked
         // so a locked start still retries.
         if (meshStarted) return
@@ -178,7 +165,7 @@ class MeshService : Service(), MeshController {
         val meshScope = CoroutineScope(scope.coroutineContext + job)
 
         // O106: everything host-agnostic (reseed, purges, coordinator, beacon +
-        // recompute loops, HLC persistence, incoming→plugins) lives in the
+        // recompute loops, HLC persistence) lives in the
         // shared MeshRuntime; this service supplies only the Android edges.
         val hlcPrefs = getSharedPreferences("rumor_hlc", MODE_PRIVATE)
         val runtime = com.rumor.mesh.core.runtime.MeshRuntime(
@@ -209,7 +196,6 @@ class MeshService : Service(), MeshController {
                     hlcPrefs.edit().putLong("wallMs", ts.wallMs).putLong("counter", ts.counter).apply()
                 }
             },
-            incomingSink = { msg -> pluginRegistry.onMessageReceived(msg) },
             backboneRealizer = { role -> wifiDirectTransport.applyBackboneRole(role) },
         )
         meshRuntime = runtime
@@ -342,29 +328,6 @@ class MeshService : Service(), MeshController {
         // Idempotent — safe against startMesh re-entry.
         modeOrchestrator.start()
 
-        // ── Declare available plugins ────────────────────────────────────────
-        // The catalog persists user toggle state. Adding a new plugin = one
-        // declare() call here. Nothing else in core touches plugin code paths.
-        // Plugins of any kind can be added — bridges, logging, automation, etc.
-        pluginCatalog.declare(
-            PluginDescriptor(
-                pluginId = "bridge.meshtastic",
-                displayName = "Meshtastic Bridge",
-                description = "Relay messages to/from a Meshtastic LoRa device",
-                category = "Bridges",
-                factory = { MeshtasticBridge(applicationContext) },
-            )
-        )
-        pluginCatalog.declare(
-            PluginDescriptor(
-                pluginId = "bridge.meshcore",
-                displayName = "MeshCore Bridge",
-                description = "Relay messages to/from a MeshCore LoRa device",
-                category = "Bridges",
-                factory = { MeshCoreBridge(applicationContext) },
-            )
-        )
-
         // ── Start radios ─────────────────────────────────────────────────────
         bleDiscovery.start()
         wifiDirectTransport.start(transportConfig)
@@ -388,7 +351,6 @@ class MeshService : Service(), MeshController {
         lanCollectJob = null
         modeOrchestrator.stop()
         messageScheduler.stop()
-        pluginRegistry.unregisterAll()
         bleDiscovery.stop()
         wifiDirectTransport.stop()
         meshRuntime?.stop()
@@ -443,15 +405,6 @@ class MeshService : Service(), MeshController {
 
     override fun sentPlaintextFor(messageId: String): String? =
         gossipEngine.sentPlaintextFor(messageId)
-
-    override fun availablePlugins(): List<PluginDescriptor> = pluginCatalog.available()
-
-    override fun isPluginEnabled(pluginId: String): Boolean =
-        pluginCatalog.isEnabled(pluginId)
-
-    override fun setPluginEnabled(pluginId: String, enabled: Boolean) {
-        pluginCatalog.setEnabled(pluginId, enabled)
-    }
 
     // ── Notification ──────────────────────────────────────────────────────────
 

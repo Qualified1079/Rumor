@@ -239,18 +239,6 @@ class DomainTagInvariantTest {
         )
     }
 
-    // ── G13 BRIDGE_VOUCHED outer signature ────────────────────────────────────
-
-    @Test
-    fun `G13 bridge-vouched signable-bytes domain tag is rumor-bridge-vouched-v2`() {
-        assertContainsTag(
-            file = "core/src/main/kotlin/com/rumor/mesh/core/model/BridgeVouched.kt",
-            tag = "rumor-bridge-vouched-v2:",
-            purpose = "Outer Rumor signature scope on BRIDGE_VOUCHED messages " +
-                "(the bridge's signature certifying foreign-network delivery).",
-        )
-    }
-
     // ── O38 receiver-side forward secrecy ────────────────────────────────────
 
     @Test

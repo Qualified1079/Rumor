@@ -46,9 +46,6 @@ import com.rumor.mesh.data.adapter.MessageRepositoryAdapter
 import com.rumor.mesh.data.adapter.RouteRepositoryAdapter
 import com.rumor.mesh.data.adapter.SubscribedBlocklistRepositoryAdapter
 import com.rumor.mesh.data.adapter.TransferRepositoryAdapter
-import com.rumor.mesh.plugin.DmEnvelopeRegistry
-import com.rumor.mesh.plugin.PluginCatalog
-import com.rumor.mesh.plugin.PluginRegistry
 import com.rumor.mesh.service.MeshControllerHolder
 import com.rumor.mesh.ui.blocks.BlockManagementViewModel
 import com.rumor.mesh.ui.contacts.ContactsViewModel
@@ -56,7 +53,6 @@ import com.rumor.mesh.ui.feed.FeedViewModel
 import com.rumor.mesh.ui.inbox.InboxPolicyViewModel
 import com.rumor.mesh.ui.messages.MessagesViewModel
 import com.rumor.mesh.ui.messages.ThreadViewModel
-import com.rumor.mesh.ui.plugins.PluginsViewModel
 import com.rumor.mesh.ui.debug.DebugMetricsViewModel
 import com.rumor.mesh.ui.settings.ChangePassphraseViewModel
 import com.rumor.mesh.ui.settings.SettingsViewModel
@@ -126,13 +122,12 @@ val appModule = module {
     single<InboxFilter> { get<InboxPolicyManager>() }
     single<com.rumor.mesh.core.Clock> { com.rumor.mesh.core.SystemClock }
     single { NeighborStore() }
-    single { DmEnvelopeRegistry() }
 
     // ── Engine graph (O252) ───────────────────────────────────────────────────
     // Built ONCE by :core's MeshGraph — the same graph SimNode and :node run.
     // This module supplies storage and platform hooks only; never construct an
     // engine-graph class here. The bindings below expose the graph's parts to
-    // ViewModels, plugins and services.
+    // ViewModels and services.
     single {
         MeshRepositories(
             messages = get(), contacts = get(), routes = get(), breadcrumbs = get(),
@@ -149,7 +144,6 @@ val appModule = module {
             inboxFilter = get(),
             clock = get(),
             neighborStore = get(),
-            dmEnvelopeRegistry = get(),
         )
     }
     single { get<MeshGraph>().duplicateFilter }
@@ -185,10 +179,6 @@ val appModule = module {
     single { BleDiscoveryManager(androidContext(), get<ModeState>()) }
     single { WifiDirectTransport(androidContext()) }
 
-    // ── Plugins ───────────────────────────────────────────────────────────────
-    single { PluginRegistry(get(), get<IdentityManager>(), get(), get()) }
-    single { PluginCatalog(androidContext(), get()) }
-
     // ── Service ───────────────────────────────────────────────────────────────
     single { MeshControllerHolder() }
 
@@ -196,7 +186,6 @@ val appModule = module {
     viewModel { FeedViewModel(get(), get<MeshControllerHolder>(), get<IdentityProvider>(), get()) }
     viewModel { ContactsViewModel(get(), get(), get<MeshControllerHolder>()) }
     viewModel { SettingsViewModel(get(), get(), androidContext()) }
-    viewModel { PluginsViewModel(get()) }
     viewModel { InboxPolicyViewModel(get()) }
     viewModel { BlockManagementViewModel(get(), get()) }
     viewModel { MessagesViewModel(get(), get(), get(), get()) }

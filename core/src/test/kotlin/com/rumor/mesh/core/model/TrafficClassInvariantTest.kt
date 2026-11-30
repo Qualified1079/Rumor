@@ -117,7 +117,7 @@ class TrafficClassInvariantTest {
     @Test fun `CHUNK is BULK regardless of size`() =
         assertEquals(TrafficClass.BULK, msg(MessageType.CHUNK).trafficClass)
 
-    // ── BROADCAST / DIRECT / BRIDGE_VOUCHED content-driven ────────────────────
+    // ── BROADCAST / DIRECT content-driven ─────────────────────────────────────
 
     @Test fun `BROADCAST with TEXT payload is REALTIME`() =
         assertEquals(TrafficClass.REALTIME,
@@ -142,10 +142,6 @@ class TrafficClassInvariantTest {
     @Test fun `BROADCAST with CONTROL payload is INFRASTRUCTURE`() =
         assertEquals(TrafficClass.INFRASTRUCTURE,
             msg(MessageType.BROADCAST, ContentType.CONTROL, contentLength = 100).trafficClass)
-
-    @Test fun `BRIDGE_VOUCHED with TEXT payload is REALTIME`() =
-        assertEquals(TrafficClass.REALTIME,
-            msg(MessageType.BRIDGE_VOUCHED, ContentType.TEXT, contentLength = 100).trafficClass)
 
     @Test fun `ROOM_MESSAGE with TEXT payload is REALTIME`() =
         assertEquals(TrafficClass.REALTIME,
@@ -213,7 +209,6 @@ class TrafficClassInvariantTest {
             MessageType.CHUNK,
             MessageType.BROADCAST,
             MessageType.DIRECT,
-            MessageType.BRIDGE_VOUCHED,
             MessageType.ROOM_MESSAGE,
             MessageType.DIRECT_ACK,
         )

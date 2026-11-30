@@ -18,7 +18,6 @@ import kotlin.test.assertEquals
  *  - Compose-time stamps (`sentAtMs = clock.now()`)
  *  - The Ed25519 signature payload (covered by the signature; we don't
  *    "trust" the value, we sign it so receivers can detect tampering)
- *  - Bridge plugins stamping foreign-network timestamps on inbound traffic
  *  - Room/model adapters that mirror the wire layout for storage
  *  - Wire-format ordering keys (RBSR's `(timestamp, id)` tuple — the
  *    ordering only needs to be consistent across peers, not honest)
@@ -44,7 +43,6 @@ class SentAtMsLintTest {
         // Field declaration + displayTimeMs computation + docstrings
         "core/src/main/kotlin/com/rumor/mesh/core/model/Message.kt",
         // Compose-time stamps via clock.now() + the RBSR rbsrItems mapping
-        "core/src/main/kotlin/com/rumor/mesh/core/protocol/BridgeTraffic.kt",
         "core/src/main/kotlin/com/rumor/mesh/core/protocol/OutboundComposer.kt",
         // Replay order for one room's signed history (invite before the ban that
         // answers it). An ordering key over ops whose authors are already checked
@@ -57,9 +55,6 @@ class SentAtMsLintTest {
         "core/src/test/kotlin/com/rumor/mesh/core/protocol/DomainTagInvariantTest.kt",
         // Room <-> model conversion (mirror of wire field)
         "app/src/main/java/com/rumor/mesh/data/adapter/MessageRepositoryAdapter.kt",
-        // Bridge plugins stamping foreign-network timestamps onto bridged traffic
-        "app/src/main/java/com/rumor/mesh/plugin/meshcore/MeshCoreBridge.kt",
-        "app/src/main/java/com/rumor/mesh/plugin/meshtastic/MeshtasticBridge.kt",
         // Simulator compose + RBSR ordering key
         "simulator/src/main/kotlin/com/rumor/mesh/simulator/engine/SimTransport.kt",
         // O92 offerable/knownIds ordering + O42 RbsrItem keys — RBSR/scheduler ordering, not display.

@@ -32,7 +32,6 @@ import com.rumor.mesh.core.routing.TopologyTracker
 import com.rumor.mesh.core.scheduler.Scheduler
 import com.rumor.mesh.core.transfer.TransferAssembler
 import com.rumor.mesh.core.transfer.TransferSender
-import com.rumor.mesh.plugin.DmEnvelopeRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,8 +62,7 @@ class MeshRepositories(
  *
  * Host knobs are deliberately few and named for why they exist: the clock and
  * relay windows (sim time), [breadcrumbRouting] (O29 A/B baseline runs), and
- * the shared [NeighborStore]/[DmEnvelopeRegistry] that Android plugins and
- * transports also hold. A new engine dependency is added HERE, never in a host.
+ * the shared [NeighborStore] that transports also hold. A new engine dependency is added HERE, never in a host.
  */
 class MeshGraph(
     val repos: MeshRepositories,
@@ -74,7 +72,6 @@ class MeshGraph(
     scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
     clock: Clock = SystemClock,
     neighborStore: NeighborStore = NeighborStore(),
-    dmEnvelopeRegistry: DmEnvelopeRegistry = DmEnvelopeRegistry(),
     breadcrumbRouting: Boolean = true,
     relayBatchMinWindowMs: Long = RelayBatcher.MIN_WINDOW_MS,
     relayBatchSpreadMs: Long = RelayBatcher.SPREAD_MS,
@@ -116,7 +113,6 @@ class MeshGraph(
         breadcrumbs = if (breadcrumbRouting) breadcrumbs else null,
         canaryMetrics = canaryMetrics,
         scope = scope,
-        dmEnvelopeRegistry = dmEnvelopeRegistry,
         relayBatchMinWindowMs = relayBatchMinWindowMs,
         relayBatchSpreadMs = relayBatchSpreadMs,
         clock = clock,

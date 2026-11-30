@@ -4,7 +4,6 @@ import com.code_intelligence.jazzer.api.FuzzedDataProvider
 import com.code_intelligence.jazzer.junit.FuzzTest
 import com.rumor.mesh.core.model.Blocklist
 import com.rumor.mesh.core.model.BlocklistDiff
-import com.rumor.mesh.core.model.BridgeVouchedPayload
 import com.rumor.mesh.core.model.Chunk
 import com.rumor.mesh.core.model.ChunkRequest
 import com.rumor.mesh.core.model.GossipPacket
@@ -42,10 +41,8 @@ internal inline fun fuzzParse(block: () -> Unit) {
  * doesn't throw anything outside the documented exception types — anything
  * else (OOM, stack overflow, uncaught NullPointerException) is a real bug.
  *
- * Plugin-scene threat model makes this urgent: a malicious plugin can craft
- * any payload and broadcast it, looking for crashable peers. Plugins lower
- * the barrier from "build a custom Rumor binary" to "drop a 50-line plugin."
- * Pre-ship requirement.
+ * Any modified client can craft any payload and broadcast it, looking for
+ * crashable peers. Pre-ship requirement.
  *
  * Each @FuzzTest method runs once on the seed corpus during a normal
  * `./gradlew :core:test`. To actually run the fuzzer in-process (recommended
@@ -114,12 +111,6 @@ class WireParserFuzzers {
     fun fuzzTransferCancel(data: FuzzedDataProvider) {
         val json = data.consumeRemainingAsString()
         fuzzParse { WireJson.decodeFromString<TransferCancel>(json) }
-    }
-
-    @FuzzTest
-    fun fuzzBridgeVouchedPayload(data: FuzzedDataProvider) {
-        val json = data.consumeRemainingAsString()
-        fuzzParse { WireJson.decodeFromString<BridgeVouchedPayload>(json) }
     }
 
     @FuzzTest

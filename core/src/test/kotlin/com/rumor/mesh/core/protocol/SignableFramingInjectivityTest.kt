@@ -4,7 +4,6 @@ import com.rumor.mesh.core.model.FilterAction
 import com.rumor.mesh.core.model.FilterEntry
 import com.rumor.mesh.core.model.MatchKind
 import com.rumor.mesh.core.model.RoomActionKind
-import com.rumor.mesh.core.model.bridgeVouchedSignableBytes
 import com.rumor.mesh.core.model.keywordFilterListSignableBytes
 import com.rumor.mesh.core.model.messageDeleteSignableBytes
 import com.rumor.mesh.core.model.roomActionSignableBytes
@@ -80,13 +79,6 @@ class SignableFramingInjectivityTest {
     fun `room posting cert resists channel splice`() {
         val a = roomPostingCertSignableBytes("r", "chan|x", "u", 1, 2, "mod", "key")
         val b = roomPostingCertSignableBytes("r", "chan", "u", 1, 2, "mod", "key")
-        assertFalse(eq(a, b))
-    }
-
-    @Test
-    fun `bridge vouched resists origin-into-payload splice`() {
-        val a = bridgeVouchedSignableBytes("bridge", "net|x", "sender", "payload", 1)
-        val b = bridgeVouchedSignableBytes("bridge", "net", "x|sender", "payload", 1)
         assertFalse(eq(a, b))
     }
 

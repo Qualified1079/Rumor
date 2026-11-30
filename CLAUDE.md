@@ -16,12 +16,11 @@ Four Gradle modules with strict layering:
 :node       — headless JVM runtime (O106). Depends on :core. LanTransport, in-memory repos, HTTP status page. Test instrument today; product node per O44/O104.
 ```
 
-**Module rules live beside the code:** `core/CLAUDE.md`, `app/CLAUDE.md`, `simulator/CLAUDE.md`, `node/CLAUDE.md` load when you work in that module (Room schema bumps, bridge rules, scenario-test rules, test traps). If you change one module from another module's session, read its file first.
+**Module rules live beside the code:** `core/CLAUDE.md`, `app/CLAUDE.md`, `simulator/CLAUDE.md`, `node/CLAUDE.md` load when you work in that module (Room schema bumps, scenario-test rules, test traps). If you change one module from another module's session, read its file first.
 
 Key invariants:
 - `GossipEngine.relay()` never touches blocklist state — only `emitToInbox()` does.
-- `TrustLevel.BRIDGED` messages are never re-relayed. Bridge traffic cannot forge VERIFIED trust.
-- `BRIDGE_UNSIGNED` sentinel is honored **only** for `MessageSource.LOCAL_BRIDGE`; peer transport always verifies Ed25519.
+- Every inbound message is Ed25519-verified; there is no unsigned ingest path. (Bridging, which had one, is shelved in `docs/shelved/bridging/`.)
 - `trafficClass` is derived, never on the wire — a sender cannot claim INFRASTRUCTURE class for a bulk payload.
 - Size ceilings enforced in `trafficClass`: INFRA/REALTIME=16 KB, TRANSFER_SETUP=256 KB. Oversized → BULK.
 - **MAC addresses are never identity.** Android randomises MACs per-connection and they are trivially spoofable. The only identity is the userId proven via HELLO Ed25519 challenge-response. `WifiP2pDevice.deviceAddress` is only used as an opaque connection target for the OS — never as a cache key, cooldown key, or trust anchor.
@@ -73,11 +72,11 @@ Open work is indexed one line per row in **`docs/backlog/INDEX.md`** (tiers orde
 - **Look up a row:** `python scripts/backlog.py show O123` prints its full text wherever it lives (open row, decision, UI row, completed G-row, archive). Row bodies are one small file each: `docs/backlog/open/O123.md`, completed `docs/backlog/done/G45.md`.
 - **Find work on a topic:** grep `docs/backlog/INDEX.md`, then read the body before believing the row's status.
 - **File or close a row:** only with `scripts/backlog.py` (`next-id`, `file`, `close`, `sweep`, `check`). Cheapest close: tick the row's box in `INDEX.md` and run `python scripts/backlog.py sweep`. `BacklogConsistencyTest` fails the `:core` suite on drift, including this file growing past its size budget.
-- Bug history and its living rules: `docs/BUG_HISTORY.md` (the rules are in `core/CLAUDE.md` and `app/CLAUDE.md`). Bridges: `docs/BRIDGING.md`. Map of every doc: `docs/README.md`.
+- Bug history and its living rules: `docs/BUG_HISTORY.md` (the rules are in `core/CLAUDE.md` and `app/CLAUDE.md`). Map of every doc: `docs/README.md`.
 
 ### Load-bearing conventions & framing (shape how you read the whole backlog)
 
-> These are the decisions/conventions worth paying tokens for every session. Narrower recorded decisions (consult on demand) live in `docs/DECISIONS.md`: O11, O12, O63, O66, O82, O86, O104, O125, O146, O147, O150, O155. Cross-refs like "per O12" resolve there.
+> These are the decisions/conventions worth paying tokens for every session. Narrower recorded decisions (consult on demand) live in `docs/DECISIONS.md`: O12, O63, O66, O82, O86, O104, O125, O146, O147, O150, O155. Cross-refs like "per O12" resolve there.
 
 | # | Item | Notes |
 |---|------|-------|
@@ -111,5 +110,3 @@ Full tombstone records (with field findings): `docs/backlog/archive/O42.md` and 
 - **Latency NOT used for routing.** On BLE/Wi-Fi Direct, measured latency is mostly discovery timing. Ranking is by `bytesRelayed DESC, sessionCount DESC`. `latencyMs` stored for diagnostics only.
 - **Relay path never sees blocklist.** Blocking is a display filter only — nodes relay everything regardless of blocklist state. This is intentional: if nodes stopped relaying blocked senders, a coordinated block could erase a person from the entire mesh, turning individual preferences into network-level censorship. Charlie needs Bob's emergency broadcast even if Alice blocked Bob. Your device's resources serve the mesh, not your social preferences. The residual CPU/storage cost of ingesting high-rate blocked senders is addressed separately by per-sender rate limiting (O16).
 - **`BLOCKLIST_PUBLISH` is TRANSFER_SETUP, not INFRASTRUCTURE.** Full snapshots can exceed 16 KB; only incremental `BLOCKLIST_DIFF` stays at INFRASTRUCTURE tier.
-- **Bridge traffic never re-relayed (today).** Re-signing a bridged message with the bridge's Rumor key would make every foreign-network message look like the bridge node originated it, and would let the bridge launder content it never received. Current invariant: BRIDGED → no relay, full stop. **Cost:** the bridge only reaches its direct Rumor peers; Charlie three hops away in the Rumor mesh never sees Bob's Meshtastic message. This is more restrictive than the design needs to be — see O17 (BRIDGE_VOUCHED trust level) for the path to extending bridged-content reach without re-introducing the laundering risk.
-- **Bridge design rules** (broadcast-only today; encrypted bridging via envelope passthrough) are in `app/CLAUDE.md` and `docs/BRIDGING.md`.

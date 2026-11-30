@@ -18,8 +18,7 @@
   "assertions": [
     { "kind": "min-total-messages", "min": 10000 },
     { "kind": "cross-cluster-delivery", "fromCluster": "left", "toCluster": "right", "minRatio": 0.25 },
-    { "kind": "heap-bounded", "maxMb": 2048 },
-    { "kind": "no-bridged-rerelay" }
+    { "kind": "heap-bounded", "maxMb": 2048 }
   ],
   "trace": true
 }

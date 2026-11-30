@@ -147,30 +147,10 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     // koin-test provides Module.verify() for static DI wiring checks (no Android runtime needed).
     testImplementation("io.insert-koin:koin-test:3.5.3")
-    // O28 wire-parser fuzzing — bridge-codec harnesses for the Meshtastic and
-    // MeshCore protobuf paths live in :app because the codec objects are
-    // internal to this module. Same Jazzer setup as in :core.
-    testImplementation("com.code-intelligence:jazzer-junit:0.22.1")
-    // JUnit 5 engine + JUnit-4-on-5 bridge. The android.testOptions block below
-    // enables `useJUnitPlatform()` so Jazzer @FuzzTest methods register as JUnit
-    // 5 tests; without an engine on the classpath the platform fails to start
-    // ("Cannot create Launcher without at least one TestEngine"). vintage-engine
-    // lets the existing JUnit-4 tests keep running unchanged.
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.2")
-    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-}
-
-// Surface JUnit5's platform so Jazzer @FuzzTest methods get picked up by
-// `gradle :app:testDebugUnitTest`. The bridge-codec fuzzers (Meshtastic /
-// MeshCore protobuf paths) live in :app/src/test/.
-android.testOptions {
-    unitTests.all {
-        it.useJUnitPlatform()
-    }
 }
 
 // O116: export Room schema JSONs (app/schemas/, committed) so real Migration

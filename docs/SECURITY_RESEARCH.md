@@ -50,7 +50,6 @@ Ordered by (severity of what they'd catch) × (cheapness to run):
    | `MessageStore.signableBytes` | content / encryptedPayload / recipientId / payload metadata / room posting cert | **framed** (O144 `rumor-msg-v2:`; O212+O89 `rumor-msg-v3:`) |
    | `keywordFilterListSignableBytes` | `name`, entry `pattern` | **framed** (`-v2:`) |
    | `messageDeleteSignableBytes` | sender-chosen `messageId` | **framed** (`-v2:`) |
-   | `bridgeVouchedSignableBytes` | `originNetwork`/`originSenderId`/`payload` | **framed** (`-v2:`) |
    | `roomCreateSignableBytes` | room `name` | **framed** (`-v2:`) |
    | `roomActionSignableBytes` | moderator `reason` | **framed** (`-v2:`) |
    | `roomPostingCertSignableBytes` | `channel` | **framed** (`-v2:`) |

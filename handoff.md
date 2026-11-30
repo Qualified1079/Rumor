@@ -12,8 +12,8 @@ once at session start; in a long session that gets summarized, the
 earliest content is what falls out of live context first. If an
 instance's replies stop carrying the signature, that's the user's own
 signal — readable by them, not enforced by the model — that `CLAUDE.md`
-(and the invariants it states: blocklist/relay separation, BRIDGED never
-re-relayed, MAC-is-never-identity, the branch-directly-to-`main`
+(and the invariants it states: blocklist/relay separation,
+MAC-is-never-identity, the branch-directly-to-`main`
 directive, etc.) may no longer be governing the model's behavior in this
 conversation.
 
