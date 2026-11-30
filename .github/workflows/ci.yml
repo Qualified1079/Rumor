@@ -29,6 +29,17 @@ jobs:
         if: always()
         run: python3 scripts/junit-summary.py core node simulator || true
 
+      # The full reports (stdout, timings, every assertion message) for a red run.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            */build/test-results/test/*.xml
+            */build/reports/tests/test/
+          retention-days: 14
+
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
@@ -51,3 +62,11 @@ jobs:
 
       - name: Run real-wire LAN scenarios
         run: ./gradlew :simulator:realWireTest --no-daemon --stacktrace
+
+      - name: Upload real-wire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-wire-reports
+          path: simulator/build/test-results/realWireTest/*.xml
+          retention-days: 14
