@@ -14,12 +14,14 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Android implementation of [IdentityProvider]. Persists keys in encrypted SharedPreferences. */
 class IdentityManager(
     private val context: Context,
+    // Instrumented tests pass their own name: on a device the default file holds
+    // the real identity, which a test must never touch.
+    private val prefsName: String = "rumor_identity",
 ) : IdentityProvider {
     private val TAG = "IdentityManager"
-    private val PREFS_NAME = "rumor_identity"
 
     private val prefs: SharedPreferences by lazy {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     }
 
     private val _identity = MutableStateFlow<LocalIdentity?>(null)
@@ -89,6 +91,30 @@ class IdentityManager(
             true
         } catch (e: Exception) {
             RumorLog.w(TAG, "Unlock failed — wrong passphrase or corrupted data", e)
+            false
+        }
+    }
+
+    /**
+     * O243: true iff [passphrase] decrypts the stored key. Unlike [unlock] it
+     * leaves the live identity alone: unlock replaces it and zeroes the old key
+     * array in place, which an in-flight sign or decrypt is still reading, and
+     * every identity collector sees what looks like a fresh unlock.
+     */
+    fun verifyPassphrase(passphrase: String): Boolean {
+        val encryptedB64 = prefs.getString("encrypted_private_key", null) ?: return false
+        val saltB64 = prefs.getString("kdf_salt", null) ?: return false
+        val iterations = prefs.getInt("kdf_iterations", CryptoManager.PBKDF2_ITERATIONS_LEGACY)
+        return try {
+            val aesKey = CryptoManager.deriveKeyFromPassphrase(passphrase, saltB64.fromBase64(), iterations)
+            val ct = CryptoManager.AesGcmCiphertext.fromBase64(encryptedB64)
+            try {
+                CryptoManager.aesGcmDecrypt(ct, aesKey).fill(0)
+            } finally {
+                aesKey.fill(0)
+            }
+            true
+        } catch (e: Exception) {
             false
         }
     }

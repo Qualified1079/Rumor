@@ -20,13 +20,14 @@ fun ChangePassphraseScreen(
     SecureScreen()  // O165: keep secrets out of screenshots + the Recents card
 
     val state by viewModel.state.collectAsState()
+    val busy = state == ChangePassphraseState.Busy
 
     var current by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
 
-    LaunchedEffect(state.success) {
-        if (state.success) onBack()
+    LaunchedEffect(state) {
+        if (state == ChangePassphraseState.Done) onBack()
     }
 
     Scaffold(
@@ -83,16 +84,16 @@ fun ChangePassphraseScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            (state as? ChangePassphraseState.Failed)?.let {
+                Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
             Button(
                 onClick = { viewModel.changePassphrase(current, new, confirm) },
-                enabled = !state.busy && current.isNotBlank() && new.length >= 8 && new == confirm,
+                enabled = !busy && current.isNotBlank() && new.length >= 8 && new == confirm,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (state.busy) {
+                if (busy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
@@ -100,7 +101,7 @@ fun ChangePassphraseScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                 }
-                Text(if (state.busy) "Changing…" else "Change passphrase")
+                Text(if (busy) "Changing…" else "Change passphrase")
             }
 
             Text(
