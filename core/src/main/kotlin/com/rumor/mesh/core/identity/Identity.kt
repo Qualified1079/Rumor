@@ -31,7 +31,10 @@ data class LocalIdentity(
     val deviceId: String,
     val publicKeyBytes: ByteArray,
     val privateKeyBytes: ByteArray,
-)
+) {
+    // The generated toString printed the private key into any log or message.
+    override fun toString() = "LocalIdentity(userId=$userId, deviceId=$deviceId, private=<redacted>)"
+}
 
 /**
  * Identity is supplied to the engine via this contract — never

@@ -25,7 +25,10 @@ object CryptoManager {
     data class Ed25519KeyPair(
         val privateKeyBytes: ByteArray,  // 32 bytes
         val publicKeyBytes: ByteArray,   // 32 bytes
-    )
+    ) {
+        // The generated toString printed the private key into any log or message.
+        override fun toString() = "Ed25519KeyPair(public=${publicKeyBytes.toBase64()}, private=<redacted>)"
+    }
 
     fun generateEd25519KeyPair(): Ed25519KeyPair {
         val (priv, pub) = PlatformCrypto.ed25519GenerateKeyPair()
@@ -59,7 +62,10 @@ object CryptoManager {
     data class X25519KeyPair(
         val privateKeyBytes: ByteArray,  // 32 bytes
         val publicKeyBytes: ByteArray,   // 32 bytes
-    )
+    ) {
+        // The generated toString printed the private key into any log or message.
+        override fun toString() = "X25519KeyPair(public=${publicKeyBytes.toBase64()}, private=<redacted>)"
+    }
 
     fun generateX25519KeyPair(): X25519KeyPair {
         val (priv, pub) = PlatformCrypto.x25519GenerateKeyPair()
