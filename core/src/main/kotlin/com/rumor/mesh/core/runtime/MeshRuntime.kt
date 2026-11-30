@@ -13,6 +13,8 @@ import com.rumor.mesh.core.routing.MeshViewTracker
 import com.rumor.mesh.core.routing.PersistenceCoordinator
 import com.rumor.mesh.core.time.HlcTimestamp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,24 +53,27 @@ class DebouncedHlcStore(
     override fun save(ts: HlcTimestamp) {
         val schedule = kotlinx.atomicfu.locks.synchronized(this) {
             pending = ts
-            if (!scheduled) { scheduled = true; true } else false
+            if (!scheduled && scope.isActive) { scheduled = true; true } else false
         }
-        if (schedule) scope.launch {
+        // No timer will fire in a dead scope, and one cancelled before dispatch
+        // never ran even a finally, leaving `scheduled` set: write through.
+        if (!scope.isActive) { flushNow(); return }
+        if (!schedule) return
+        scope.launch {
             delay(intervalMs)
-            val toWrite = kotlinx.atomicfu.locks.synchronized(this@DebouncedHlcStore) {
-                scheduled = false
-                pending.also { pending = null }
-            }
-            toWrite?.let { delegate.save(it) }
+            kotlinx.atomicfu.locks.synchronized(this@DebouncedHlcStore) { scheduled = false }
+            flushNow()
         }
     }
 
-    /** Persist the latest pending value immediately (clean-shutdown path). */
-    fun flushNow() {
-        val toWrite = kotlinx.atomicfu.locks.synchronized(this) {
-            pending.also { pending = null }
-        }
-        toWrite?.let { delegate.save(it) }
+    /**
+     * Persist the latest pending value immediately (clean-shutdown path). The
+     * write happens under the lock so the timer and a flush cannot land out of
+     * order and leave the older value on disk.
+     */
+    fun flushNow() = kotlinx.atomicfu.locks.synchronized(this) {
+        pending?.let { delegate.save(it) }
+        pending = null
     }
 }
 
@@ -114,9 +119,24 @@ class MeshRuntime(
     /** O130(e): the debounce wrapper, so [stop] can force a final HLC write. */
     @Volatile private var debouncedHlc: DebouncedHlcStore? = null
 
-    /** False iff identity was locked — host should retry after unlock. */
-    fun start(scope: CoroutineScope): Boolean {
+    /** Parent of every loop [start] launches; non-null while running. */
+    private var running: Job? = null
+    private val lifecycle = Any()
+
+    /**
+     * False iff identity was locked — host should retry after unlock. A second
+     * call while running does nothing: every loop and the incoming sink would
+     * otherwise run twice. The loops are children of [hostScope] but are owned
+     * here, so [stop] ends them even when the host scope lives on (Android's
+     * service scope outlives a mesh stop).
+     */
+    fun start(hostScope: CoroutineScope): Boolean {
         val identity = identityProvider.identity.value ?: return false
+        val job = synchronized(lifecycle) {
+            if (running?.isActive == true) return true
+            SupervisorJob(hostScope.coroutineContext[Job]).also { running = it }
+        }
+        val scope = CoroutineScope(hostScope.coroutineContext + job)
 
         // O92: rehydrate the volatile scheduler + dedup filter from the durable
         // store so a restarted host actually offers its buffered messages on the
@@ -243,11 +263,13 @@ class MeshRuntime(
         gossipEngine.composeSelfPresence(mode, coordinator?.beaconNeighbors() ?: emptyList())
     }
 
-    /** Loops die with the host scope; this drops coordinator state and flushes HLC. */
+    /** Ends every loop [start] launched, detaches the engine hooks and flushes HLC. */
     fun stop() {
+        synchronized(lifecycle) { running.also { running = null } }?.cancel()
+        gossipEngine.presencePulse = null
+        gossipEngine.hlc.onAdvance = null
         coordinator = null
-        // O130(e): persist the latest HLC value synchronously before the host
-        // scope dies and cancels a pending debounce flush.
+        // O130(e): the cancelled debounce timer will not write; do it here.
         debouncedHlc?.flushNow()
         debouncedHlc = null
     }

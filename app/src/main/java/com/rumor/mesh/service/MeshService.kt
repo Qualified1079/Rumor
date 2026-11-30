@@ -36,6 +36,7 @@ import com.rumor.mesh.plugin.meshcore.MeshCoreBridge
 import com.rumor.mesh.plugin.meshtastic.MeshtasticBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -104,6 +105,7 @@ class MeshService : Service(), MeshController {
 
     /** §5: true while the mesh wiring is live — see the guard in [startMesh]. */
     @Volatile private var meshStarted = false
+    private var meshJob: Job? = null
     private val contactRepo: com.rumor.mesh.core.data.ContactRepository by inject()
     private val messageRepo: com.rumor.mesh.core.data.MessageRepository by inject()
     private val contactDao: ContactDao by inject()
@@ -168,6 +170,12 @@ class MeshService : Service(), MeshController {
         // so a locked start still retries.
         if (meshStarted) return
         meshStarted = true
+        // Everything this function launches belongs to the mesh, not the service:
+        // stopMesh() cancels it, so a later start cannot stack a second set of
+        // collectors on top of the first.
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        meshJob = job
+        val meshScope = CoroutineScope(scope.coroutineContext + job)
 
         // O106: everything host-agnostic (reseed, purges, coordinator, beacon +
         // recompute loops, HLC persistence, incoming→plugins) lives in the
@@ -205,7 +213,7 @@ class MeshService : Service(), MeshController {
             backboneRealizer = { role -> wifiDirectTransport.applyBackboneRole(role) },
         )
         meshRuntime = runtime
-        runtime.start(scope)
+        runtime.start(meshScope)
 
         // ── Wire transport → gossip engine ───────────────────────────────────
         // TransportConfig is immutable — no mutable vars on WifiDirectTransport.
@@ -235,7 +243,7 @@ class MeshService : Service(), MeshController {
         )
         // Contacts only exist for identities that authenticated (HELLO or a
         // verified signature), so their derived SSIDs are the trusted set.
-        scope.launch {
+        meshScope.launch {
             contactRepo.observeAll().collect { contacts ->
                 recentPeerIds = contacts.sortedByDescending { it.lastSeenMs }.take(32).map { it.userId }
             }
@@ -245,7 +253,7 @@ class MeshService : Service(), MeshController {
         // O98: a completed P2P exchange is a realizable backbone edge — the
         // runtime records it so we advertise it in our own beacon and budget
         // our degree (feedsCoordinator defaults true).
-        scope.launch {
+        meshScope.launch {
             wifiDirectTransport.exchangeResults.collect { result ->
                 runtime.onExchange(result)
             }
@@ -253,12 +261,12 @@ class MeshService : Service(), MeshController {
 
         // A user send rides the next round now rather than waiting up to the
         // 10s link-round tick — TCP over the already-formed group, no radio work.
-        scope.launch {
+        meshScope.launch {
             gossipEngine.userSendQueued.collect { wifiDirectTransport.requestRoundNow() }
         }
 
         // ── Peer count / static mode → notification ──────────────────────────
-        scope.launch {
+        meshScope.launch {
             wifiDirectTransport.peerCount.collect { updateNotification(statusText(it)) }
         }
 
@@ -271,7 +279,7 @@ class MeshService : Service(), MeshController {
         // devices would gossip exactly once and never sync anything composed
         // afterwards. While the signal holds, keep starting gossip rounds on a
         // fixed cadence; when it drops, park until the next appearance.
-        scope.launch {
+        meshScope.launch {
             while (isActive) {
                 if (bleDiscovery.peerNearbySignal.value) {
                     wifiDirectTransport.rediscoverPeers()
@@ -283,7 +291,7 @@ class MeshService : Service(), MeshController {
         }
         // Re-arm BLE on toggle so the new scan/advertise duty cycle takes effect
         // immediately. drop(1) skips the initial value emitted on collect.
-        scope.launch {
+        meshScope.launch {
             modeState.mode.drop(1).collect { newMode ->
                 updateNotification(statusText(wifiDirectTransport.peerCount.value))
                 bleDiscovery.stop()
@@ -319,7 +327,7 @@ class MeshService : Service(), MeshController {
         })
         lanManager.onTransportUp = { t ->
             lanCollectJob?.cancel()
-            lanCollectJob = scope.launch {
+            lanCollectJob = meshScope.launch {
                 // feedsCoordinator=false: see the O93 note above — LAN links are
                 // not backbone-realizable P2P edges.
                 t.exchangeResults.collect { result -> runtime.onExchange(result, feedsCoordinator = false) }
@@ -372,6 +380,8 @@ class MeshService : Service(), MeshController {
 
     private fun stopMesh() {
         meshStarted = false
+        meshJob?.cancel()
+        meshJob = null
         lanTransportManager?.stop()
         lanTransportManager = null
         lanCollectJob?.cancel()
