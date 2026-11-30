@@ -1,5 +1,6 @@
 package com.rumor.mesh.core.transfer
 
+import com.rumor.mesh.core.Clock
 import com.rumor.mesh.core.SystemClock
 import com.rumor.mesh.core.data.ChunkRecord
 import com.rumor.mesh.core.data.ChunkRepository
@@ -18,6 +19,7 @@ import com.rumor.mesh.core.protocol.GossipEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import com.rumor.mesh.core.platform.Base64Codec
@@ -40,6 +42,7 @@ class TransferSender(
     // O159: injected so a test owns the lifetime instead of inheriting a
     // process-lived IO scope. Default keeps every production call site unchanged.
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val clock: Clock = SystemClock,
 ) {
 
     /**
@@ -99,17 +102,31 @@ class TransferSender(
             return
         }
         cancelledByReceiver.add(transferId)
-        markAbandoned(transferId)
+        finish(transferId, TransferStatus.ABANDONED)
     }
 
-    private suspend fun markAbandoned(transferId: String) {
+    /** Ends a send and frees its chunks; only an IN_PROGRESS send can end. */
+    private suspend fun finish(transferId: String, status: TransferStatus) {
         val existing = transferRepo.getById(transferId) ?: return
-        if (existing.status == com.rumor.mesh.core.model.TransferStatus.IN_PROGRESS) {
-            transferRepo.upsert(existing.copy(
-                status = com.rumor.mesh.core.model.TransferStatus.ABANDONED,
-                completedAtMs = SystemClock.now(),
-            ))
+        if (existing.status != TransferStatus.IN_PROGRESS) return
+        transferRepo.updateStatus(transferId, status, clock.now())
+        chunkRepo.deleteAllForTransfer(transferId)
+    }
+
+    /**
+     * O232/O249, from the runtime's prune loop. A send nobody confirmed stops
+     * being served after [SEND_SERVE_WINDOW_MS]: a broadcast has no receiver set
+     * to wait for, so it is COMPLETE; an unconfirmed DM is ABANDONED. Then every
+     * finished transfer, sent or received, is deleted [RECORD_RETENTION_MS]
+     * after it finished.
+     */
+    suspend fun pruneMaintenance() {
+        val now = clock.now()
+        for (t in transferRepo.observeByStatus(TransferStatus.IN_PROGRESS).first()) {
+            if (t.direction != TransferDirection.SENDING || now - t.startedAtMs < SEND_SERVE_WINDOW_MS) continue
+            finish(t.transferId, if (t.recipientId == null) TransferStatus.COMPLETE else TransferStatus.ABANDONED)
         }
+        transferRepo.pruneOlderThan(now - RECORD_RETENTION_MS)
     }
 
     suspend fun sendFile(
@@ -137,7 +154,7 @@ class TransferSender(
                 contentHash = metadata.contentHash,
                 recipientId = recipientId,
                 senderId = identity.userId,
-                startedAtMs = SystemClock.now(),
+                startedAtMs = clock.now(),
                 completedAtMs = null,
                 status = TransferStatus.IN_PROGRESS,
             )
@@ -180,6 +197,14 @@ class TransferSender(
         val transfer = transferRepo.getById(req.transferId) ?: return
         if (transfer.direction != TransferDirection.SENDING) return
         if (transfer.status == TransferStatus.COMPLETE || transfer.status == TransferStatus.ABANDONED) return
+        if (req.missingIndices.isEmpty()) {
+            // O232: the receipt. Only the DM's own recipient can end the send; a
+            // broadcast has many receivers, so one of them having it all ends nothing.
+            if (transfer.recipientId != null && requesterId == transfer.recipientId) {
+                finish(req.transferId, TransferStatus.COMPLETE)
+            }
+            return
+        }
 
         val cached = chunkRepo.getByTransfer(req.transferId).associateBy { it.chunkIndex }
         val toResend = req.missingIndices.filter { it in cached }
@@ -202,5 +227,12 @@ class TransferSender(
                 recipientId = transfer.recipientId,
             )
         }
+    }
+
+    companion object {
+        // O55: receivers can be out of reach for days; a week of serving resends
+        // is the window for them to come back before the chunks are dropped.
+        const val SEND_SERVE_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+        const val RECORD_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
     }
 }

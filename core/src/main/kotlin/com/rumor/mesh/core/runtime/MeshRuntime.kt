@@ -93,6 +93,7 @@ class MeshRuntime(
     private val contactRepo: ContactRepository,
     private val messageRepo: MessageRepository,
     private val meshView: MeshViewTracker,
+    private val transferSender: com.rumor.mesh.core.transfer.TransferSender,
     private val modeProvider: () -> UserMode,
     /** Mode envelope's beacon interval; null falls back to the MOBILE floor. */
     private val beaconIntervalMsProvider: () -> Long? = { null },
@@ -206,6 +207,14 @@ class MeshRuntime(
             while (isActive) {
                 delay(PRUNE_INTERVAL_MS)
                 gossipEngine.pruneMaintenance()
+                // Storage-backed, so it can throw; an escape would end this loop for good.
+                try {
+                    transferSender.pruneMaintenance()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RumorLog.w(TAG, "Transfer prune failed: ${e.message}")
+                }
             }
         }
 

@@ -438,6 +438,15 @@ class GossipEngine(
         originalSenderId: String,
     ): RumorMessage? = transferControl.composeTransferCancel(transferId, originalSenderId)
 
+    /**
+     * O232: a DM transfer's receiver says "nothing missing" once assembled, so
+     * the sender can free its chunks. Stored, unlike a NACK: it is sent once,
+     * and a scheduler-only copy reaches only the next peer to open a session.
+     */
+    fun composeTransferReceipt(transferId: String, originalSenderId: String): RumorMessage? =
+        transferControl.composeChunkRequest(transferId, emptyList(), originalSenderId)
+            ?.also { scope.launch { messageStore.ingestOwn(it) } }
+
     fun composeOutbound(
         type: MessageType,
         payload: MessagePayload,

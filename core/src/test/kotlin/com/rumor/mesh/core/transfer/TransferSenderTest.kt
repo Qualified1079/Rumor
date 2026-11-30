@@ -203,4 +203,37 @@ class TransferSenderTest {
         sender.handleChunkRequest(ChunkRequest(id, listOf(0)), requesterId = other)
         assertEquals("every other receiver still is", 1, drain().count { it.type == MessageType.CHUNK })
     }
+
+    /** O232/O249: what an unconfirmed send and an old finished record become, by the clock. */
+    @Test
+    fun `pruneMaintenance ends stale sends and deletes old finished records`() = runBlocking {
+        var now = 1_000_000L
+        val timed = TransferSender(engine, identityProvider, transferRepo, chunkRepo, scope) { now }
+        val data = ByteArray(100) { it.toByte() }
+        val dm = timed.sendFile(peer, ContentType.FILE, data)!!
+        val broadcast = timed.sendFile(null, ContentType.FILE, data)!!
+
+        now += TransferSender.SEND_SERVE_WINDOW_MS - 1
+        timed.pruneMaintenance()
+        assertEquals("ended inside the serve window", TransferStatus.IN_PROGRESS, transferRepo.getById(dm)?.status)
+        assertTrue(chunkRepo.getReceivedIndices(dm).isNotEmpty())
+        val fresh = timed.sendFile(peer, ContentType.FILE, data)!!
+
+        now += 1
+        timed.pruneMaintenance()
+        assertEquals("an unconfirmed DM send is given up", TransferStatus.ABANDONED, transferRepo.getById(dm)?.status)
+        assertEquals("a broadcast send is done when its window ends", TransferStatus.COMPLETE, transferRepo.getById(broadcast)?.status)
+        assertTrue("an ended send kept its chunks", chunkRepo.getReceivedIndices(dm).isEmpty())
+        assertTrue(chunkRepo.getReceivedIndices(broadcast).isEmpty())
+        assertEquals("a younger send was ended with the old ones", TransferStatus.IN_PROGRESS, transferRepo.getById(fresh)?.status)
+
+        now += TransferSender.RECORD_RETENTION_MS - 1
+        timed.pruneMaintenance()
+        assertNotNull("a finished record was deleted before its retention ran out", transferRepo.getById(dm))
+
+        now += 2 // strictly older than the retention
+        timed.pruneMaintenance()
+        assertNull("a finished record outlived its retention", transferRepo.getById(dm))
+        assertNull(transferRepo.getById(broadcast))
+    }
 }

@@ -123,6 +123,6 @@ class MeshGraph(
         modeState = modeState,
     )
 
-    val transferSender = TransferSender(gossipEngine, identityProvider, repos.transfers, repos.chunks, ioScope)
+    val transferSender = TransferSender(gossipEngine, identityProvider, repos.transfers, repos.chunks, ioScope, clock)
     val transferAssembler = TransferAssembler(gossipEngine, repos.transfers, repos.chunks, ioScope)
 }

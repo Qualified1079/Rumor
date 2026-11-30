@@ -130,6 +130,7 @@ fun main(args: Array<String>) {
         contactRepo = contactRepo,
         messageRepo = messageRepo,
         meshView = meshView,
+        transferSender = graph.transferSender,
         modeProvider = { modeState.mode.value },
         beaconIntervalMsProvider = { modeState.envelope.presenceBeaconIntervalMs },
         hlcStore = FileHlcStore(dataDir),

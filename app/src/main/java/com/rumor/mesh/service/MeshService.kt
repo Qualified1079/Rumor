@@ -174,6 +174,7 @@ class MeshService : Service(), MeshController {
             contactRepo = contactRepo,
             messageRepo = messageRepo,
             meshView = meshViewTracker,
+            transferSender = transferSender,
             modeProvider = { modeState.mode.value },
             beaconIntervalMsProvider = { modeState.envelope.presenceBeaconIntervalMs },
             hlcStore = object : com.rumor.mesh.core.runtime.HlcStore {

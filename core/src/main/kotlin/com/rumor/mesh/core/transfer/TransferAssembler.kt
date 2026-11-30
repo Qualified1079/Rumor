@@ -303,6 +303,8 @@ class TransferAssembler(
         // emit below; the per-chunk rows have no further use.
         chunkRepo.deleteAllForTransfer(transferId)
         RumorLog.i(TAG, "Transfer ${transferId.take(8)}… complete (${data.size}B)")
+        val sender = transfer.senderId
+        if (transfer.recipientId != null && sender != null) gossipEngine.composeTransferReceipt(transferId, sender)
         _assembledTransfers.emit(AssembledTransfer(meta, data))
         // Last: when the watchdog itself called us, cancelling it earlier made the
         // suspending writes above throw on a real (dispatching) repo.

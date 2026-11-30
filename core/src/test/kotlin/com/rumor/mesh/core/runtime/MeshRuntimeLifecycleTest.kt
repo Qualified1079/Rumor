@@ -80,6 +80,11 @@ class MeshRuntimeLifecycleTest {
             contactRepo = contacts,
             messageRepo = messages,
             meshView = MeshViewTracker(),
+            transferSender = com.rumor.mesh.core.transfer.TransferSender(
+                engine, identity,
+                com.rumor.mesh.core.data.memory.InMemoryTransferRepository(),
+                com.rumor.mesh.core.data.memory.InMemoryChunkRepository(), host,
+            ),
             modeProvider = { UserMode.STATIC },
             // Read once per beacon-loop turn, so it counts turns of that loop.
             beaconIntervalMsProvider = { beats.incrementAndGet(); beat },

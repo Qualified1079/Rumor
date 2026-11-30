@@ -478,6 +478,8 @@ on. `transferId` remains the per-send session id. Nullable for backward compat.
 }
 ```
 
+An empty `missingIndices` is the **receipt** (O232): the receiver of a DM transfer sends it once, after assembling the file. The sender ends the send as COMPLETE and frees its chunks, but only when the receipt is signed by that transfer's `recipientId`. A broadcast transfer ignores receipts; its sender stops serving resends after a fixed window.
+
 `TransferCancel` (O18):
 
 ```json
