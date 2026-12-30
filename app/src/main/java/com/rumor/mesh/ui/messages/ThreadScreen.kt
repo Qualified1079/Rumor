@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.rumor.mesh.core.model.OnlineStatus
 import com.rumor.mesh.core.model.RumorMessage
+import com.rumor.mesh.ui.blocks.AddBlockDialog
+import com.rumor.mesh.ui.blocks.STILL_BLOCKED
 import com.rumor.mesh.ui.formatElapsed
 import com.rumor.mesh.ui.theme.AwayGrey
 import com.rumor.mesh.ui.theme.OnlineGreen
@@ -47,6 +49,17 @@ fun ThreadScreen(
     var composeText by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showBlockDialog by remember { mutableStateOf(false) }
+    val isBlocked = header?.isBlocked == true
+    val peerName = header?.contact?.displayName ?: (peerId.take(16) + "…")
+
+    if (showBlockDialog) {
+        AddBlockDialog(
+            peer = peerId to peerName,
+            onConfirm = { id, minutes, reason -> viewModel.block(id, minutes, reason); showBlockDialog = false },
+            onDismiss = { showBlockDialog = false },
+        )
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -60,7 +73,7 @@ fun ThreadScreen(
             title = {
                 Column {
                     Text(
-                        text = header?.contact?.displayName ?: peerId.take(16) + "…",
+                        text = peerName,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     StatusLabel(header?.presence?.status)
@@ -71,12 +84,25 @@ fun ThreadScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
+            actions = {
+                TextButton(
+                    onClick = {
+                        if (isBlocked) {
+                            viewModel.unblock(peerId) {
+                                scope.launch { snackbarHostState.showSnackbar(STILL_BLOCKED) }
+                            }
+                        } else {
+                            showBlockDialog = true
+                        }
+                    },
+                ) { Text(if (isBlocked) "Unblock" else "Block") }
+            },
         )
 
         if (messages.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    "No messages yet — say hi.",
+                    if (isBlocked) "Blocked — messages are hidden." else "No messages yet — say hi.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 )

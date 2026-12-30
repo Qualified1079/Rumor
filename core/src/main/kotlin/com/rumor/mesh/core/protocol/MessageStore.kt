@@ -285,13 +285,13 @@ class MessageStore(
             wasRelayed = true,
         )
 
-    fun observeBroadcasts(): Flow<List<RumorMessage>> = messageRepo.observeBroadcasts()
-    fun observeThread(localUserId: String, peerId: String): Flow<List<RumorMessage>> =
-        messageRepo.observeThread(localUserId, peerId)
+    fun observeBroadcasts(limit: Int): Flow<List<RumorMessage>> = messageRepo.observeBroadcasts(limit)
+    fun observeThread(localUserId: String, peerId: String, limit: Int): Flow<List<RumorMessage>> =
+        messageRepo.observeThread(localUserId, peerId, limit)
     fun observeUnread(localUserId: String): Flow<List<RumorMessage>> =
         messageRepo.observeUnread(localUserId)
-    fun observeAllDirect(localUserId: String): Flow<List<RumorMessage>> =
-        messageRepo.observeAllDirect(localUserId)
+    fun observeAllDirect(localUserId: String, limit: Int): Flow<List<RumorMessage>> =
+        messageRepo.observeAllDirect(localUserId, limit)
 
     suspend fun markRead(id: String) = messageRepo.markRead(id)
     suspend fun markRelayed(id: String) = messageRepo.markRelayed(id)

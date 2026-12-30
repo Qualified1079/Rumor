@@ -124,6 +124,9 @@ class SimNode(
     )
 
     private val duplicateFilter = graph.duplicateFilter
+    internal val messageStore   = graph.messageStore
+    internal val blockManager   = graph.blockManager
+    internal val displayFilter  = graph.displayFilter
     internal val onlineTracker  = graph.onlineStatusTracker
     internal val breadcrumbs    = graph.breadcrumbs
     /** O98 MeshView substrate — populated from inbound SELF_PRESENCE beacons. */

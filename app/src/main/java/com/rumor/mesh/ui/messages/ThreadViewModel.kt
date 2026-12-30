@@ -4,6 +4,7 @@ import com.rumor.mesh.ui.capForDisplay
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rumor.mesh.core.block.BlockManager
 import com.rumor.mesh.core.crypto.CryptoManager
 import com.rumor.mesh.core.crypto.CryptoManager.fromBase64
 import com.rumor.mesh.core.identity.IdentityManager
@@ -12,6 +13,7 @@ import com.rumor.mesh.core.identity.LocalIdentity
 import com.rumor.mesh.core.model.MessageType
 import com.rumor.mesh.core.model.PeerPresence
 import com.rumor.mesh.core.model.RumorMessage
+import com.rumor.mesh.core.policy.DisplayFilter
 import com.rumor.mesh.core.protocol.MessageStore
 import com.rumor.mesh.core.routing.OnlineStatusTracker
 import com.rumor.mesh.core.model.displayTimeMs
@@ -40,6 +42,7 @@ data class ThreadHeader(
     val peerId: String,
     val contact: ContactEntity?,
     val presence: PeerPresence?,
+    val isBlocked: Boolean,
 )
 
 /** A message ready for display — body text already decrypted (if possible). */
@@ -70,6 +73,8 @@ class ThreadViewModel(
     private val onlineStatusTracker: OnlineStatusTracker,
     private val identityManager: IdentityManager,
     private val controllerHolder: MeshControllerHolder,
+    private val displayFilter: DisplayFilter,
+    private val blockManager: BlockManager,
 ) : ViewModel() {
 
     private val _peerId = MutableStateFlow<String?>(null)
@@ -80,7 +85,9 @@ class ThreadViewModel(
                 if (peerId == null || identity == null) {
                     flowOf(emptyList())
                 } else {
-                    messageStore.observeThread(identity.userId, peerId).map { msgs ->
+                    displayFilter.visible(target = 500) {
+                        messageStore.observeThread(identity.userId, peerId, it)
+                    }.map { msgs ->
                         // O95: display order is (hlc, id) — causal, survives broken
                         // wall clocks. Pre-HLC messages fall back to displayTimeMs
                         // (≈ HLC wall for accurate clocks, so mixing is coherent).
@@ -109,8 +116,9 @@ class ThreadViewModel(
             else combine(
                 contactDao.observeAll().map { all -> all.firstOrNull { it.userId == peerId } },
                 onlineStatusTracker.statuses,
-            ) { contact, statuses ->
-                ThreadHeader(peerId, contact, statuses[peerId])
+                blockManager.blocked,
+            ) { contact, statuses, blocked ->
+                ThreadHeader(peerId, contact, statuses[peerId], peerId in blocked)
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -125,6 +133,15 @@ class ThreadViewModel(
         if (!controllerHolder.isBound()) return false
         controllerHolder.controller().sendDirect(peer, text.trim())
         return true
+    }
+
+    fun block(userId: String, durationMin: Long?, reason: String?) {
+        viewModelScope.launch { blockManager.block(userId, durationMin?.times(60_000), reason) }
+    }
+
+    /** [onStillBlocked] runs when a subscribed blocklist keeps them blocked. */
+    fun unblock(userId: String, onStillBlocked: () -> Unit) {
+        viewModelScope.launch { if (!blockManager.unblock(userId)) onStillBlocked() }
     }
 
     fun markAllRead() {

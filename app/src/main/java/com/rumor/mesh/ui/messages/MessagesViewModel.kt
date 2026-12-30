@@ -6,6 +6,7 @@ import com.rumor.mesh.core.identity.IdentityManager
 import com.rumor.mesh.core.model.PeerPresence
 import com.rumor.mesh.core.model.RumorMessage
 import com.rumor.mesh.core.model.displayTimeMs
+import com.rumor.mesh.core.policy.DisplayFilter
 import com.rumor.mesh.core.protocol.MessageStore
 import com.rumor.mesh.core.routing.OnlineStatusTracker
 import com.rumor.mesh.data.ContactDao
@@ -41,6 +42,7 @@ class MessagesViewModel(
     private val contactDao: ContactDao,
     private val onlineStatusTracker: OnlineStatusTracker,
     private val identityManager: IdentityManager,
+    private val displayFilter: DisplayFilter,
 ) : ViewModel() {
 
     val threads: StateFlow<List<ThreadSummary>> =
@@ -48,7 +50,7 @@ class MessagesViewModel(
             .flatMapLatest { identity ->
                 if (identity == null) flowOf(emptyList())
                 else combine(
-                    messageStore.observeAllDirect(identity.userId),
+                    displayFilter.visible(target = 500) { messageStore.observeAllDirect(identity.userId, it) },
                     contactDao.observeAll(),
                     onlineStatusTracker.statuses,
                 ) { dms, contacts, statuses ->

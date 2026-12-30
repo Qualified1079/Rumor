@@ -153,6 +153,7 @@ val appModule = module {
     single { get<MeshGraph>().breadcrumbs }
     single { get<MeshGraph>().scheduler }
     single { get<MeshGraph>().blockManager }
+    single { get<MeshGraph>().displayFilter }
     single { get<MeshGraph>().canaryMetrics }
     single { get<MeshGraph>().meshView }
     single<GossipEngine.RoomSubscriptionProvider> { get<MeshGraph>().roomSubscriptionProvider }
@@ -183,13 +184,13 @@ val appModule = module {
     single { MeshControllerHolder() }
 
     // ── ViewModels ────────────────────────────────────────────────────────────
-    viewModel { FeedViewModel(get(), get<MeshControllerHolder>(), get<IdentityProvider>(), get()) }
-    viewModel { ContactsViewModel(get(), get(), get<MeshControllerHolder>()) }
+    viewModel { FeedViewModel(get(), get<MeshControllerHolder>(), get<IdentityProvider>(), get(), get(), get()) }
+    viewModel { ContactsViewModel(get(), get(), get<MeshControllerHolder>(), get()) }
     viewModel { SettingsViewModel(get(), get(), androidContext()) }
     viewModel { InboxPolicyViewModel(get()) }
     viewModel { BlockManagementViewModel(get(), get()) }
-    viewModel { MessagesViewModel(get(), get(), get(), get()) }
-    viewModel { ThreadViewModel(get(), get(), get(), get(), get()) }
+    viewModel { MessagesViewModel(get(), get(), get(), get(), get()) }
+    viewModel { ThreadViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { TransfersViewModel(get(), get()) }
     viewModel { DebugMetricsViewModel(get()) }
     viewModel { ChangePassphraseViewModel(get()) }

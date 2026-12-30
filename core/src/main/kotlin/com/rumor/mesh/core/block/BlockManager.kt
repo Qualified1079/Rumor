@@ -87,9 +87,11 @@ class BlockManager(
         return true
     }
 
-    suspend fun unblock(userId: String) {
+    /** Returns false if [userId] stays blocked because a subscribed list names them. */
+    suspend fun unblock(userId: String): Boolean {
         blockEntryRepo.delete(userId)
         refresh()
+        return !isBlocked(userId)
     }
 
     suspend fun activeLocalBlocks(): List<BlockEntry> = blockEntryRepo.getActive()

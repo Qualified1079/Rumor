@@ -17,8 +17,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import com.rumor.mesh.core.model.OnlineStatus
+import com.rumor.mesh.ui.blocks.AddBlockDialog
+import com.rumor.mesh.ui.blocks.STILL_BLOCKED
 import com.rumor.mesh.ui.theme.AwayGrey
 import com.rumor.mesh.ui.theme.OnlineGreen
 import com.rumor.mesh.ui.theme.RecentlyAmber
@@ -30,8 +33,20 @@ fun ContactsScreen(
 ) {
     val contacts by viewModel.contacts.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
+    var blocking by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    blocking?.let { peer ->
+        AddBlockDialog(
+            peer = peer,
+            onConfirm = { id, minutes, reason -> viewModel.block(id, minutes, reason); blocking = null },
+            onDismiss = { blocking = null },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
+        SnackbarHost(snackbarHostState)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -66,6 +81,14 @@ fun ContactsScreen(
                         onSetAutoRelay = { viewModel.setAutoRelay(cws.contact.userId, it) },
                         onSetAlwaysSave = { viewModel.setAlwaysSave(cws.contact.userId, it) },
                         onRename = { viewModel.setDisplayName(cws.contact.userId, it) },
+                        onToggleBlock = {
+                            val id = cws.contact.userId
+                            if (cws.isBlocked) {
+                                viewModel.unblock(id) { scope.launch { snackbarHostState.showSnackbar(STILL_BLOCKED) } }
+                            } else {
+                                blocking = id to (cws.contact.displayName ?: truncatedId(id))
+                            }
+                        },
                     )
                     HorizontalDivider(modifier = Modifier.padding(start = 72.dp))
                 }
@@ -82,6 +105,7 @@ private fun ContactRow(
     onSetAutoRelay: (Boolean) -> Unit,
     onSetAlwaysSave: (Boolean) -> Unit,
     onRename: (String) -> Unit,
+    onToggleBlock: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
@@ -129,7 +153,11 @@ private fun ContactRow(
         },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
-                StatusLabel(status = cws.presence?.status)
+                if (cws.isBlocked) {
+                    Text("Blocked", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                } else {
+                    StatusLabel(status = cws.presence?.status)
+                }
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
@@ -148,6 +176,8 @@ private fun ContactRow(
                         onSetFriended = onSetFriended,
                         onSetAutoRelay = onSetAutoRelay,
                         onSetAlwaysSave = onSetAlwaysSave,
+                        blocked = cws.isBlocked,
+                        onToggleBlock = { menuExpanded = false; onToggleBlock() },
                     )
                 }
             }
@@ -235,6 +265,8 @@ private fun ContactMenu(
     onSetFriended: (Boolean) -> Unit,
     onSetAutoRelay: (Boolean) -> Unit,
     onSetAlwaysSave: (Boolean) -> Unit,
+    blocked: Boolean,
+    onToggleBlock: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
@@ -281,6 +313,11 @@ private fun ContactMenu(
                 }
             },
             onClick = { onSetAlwaysSave(!alwaysSave) },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(if (blocked) "Unblock" else "Block") },
+            onClick = onToggleBlock,
         )
     }
 }

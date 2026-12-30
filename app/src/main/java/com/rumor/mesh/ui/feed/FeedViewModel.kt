@@ -2,8 +2,10 @@ package com.rumor.mesh.ui.feed
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rumor.mesh.core.block.BlockManager
 import com.rumor.mesh.core.identity.IdentityProvider
 import com.rumor.mesh.core.model.RumorMessage
+import com.rumor.mesh.core.policy.DisplayFilter
 import com.rumor.mesh.core.protocol.MessageStore
 import com.rumor.mesh.data.ContactDao
 import com.rumor.mesh.service.MeshControllerHolder
@@ -18,13 +20,15 @@ class FeedViewModel(
     private val controllerHolder: MeshControllerHolder,
     private val identityProvider: IdentityProvider,
     contactDao: ContactDao,
+    displayFilter: DisplayFilter,
+    private val blockManager: BlockManager,
 ) : ViewModel() {
 
     /** In-flight manual relays, keyed by message id (O184 de-bounce). */
     private val relaying = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    val broadcasts: StateFlow<List<RumorMessage>> = messageStore
-        .observeBroadcasts()
+    val broadcasts: StateFlow<List<RumorMessage>> = displayFilter
+        .visible(target = 200) { messageStore.observeBroadcasts(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** senderId → nickname, for feed rows whose sender is a named contact. */
@@ -65,6 +69,10 @@ class FeedViewModel(
         // button redraws as "Relayed" in which a second tap relayed again.
         viewModelScope.launch { messageStore.markRelayed(message.id) }
         return true
+    }
+
+    fun block(userId: String, durationMin: Long?, reason: String?) {
+        viewModelScope.launch { blockManager.block(userId, durationMin?.times(60_000), reason) }
     }
 
     // O183: markRead(messageId) was removed, not wired. It had no caller, and

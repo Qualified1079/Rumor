@@ -1,11 +1,17 @@
 package com.rumor.mesh.ui.feed
 
+import com.rumor.mesh.core.block.BlockManager
+import com.rumor.mesh.core.data.memory.InMemoryBlockEntryRepository
+import com.rumor.mesh.core.data.memory.InMemoryBlocklistEntryRepository
 import com.rumor.mesh.core.data.memory.InMemoryContactRepository
 import com.rumor.mesh.core.data.memory.InMemoryMessageRepository
+import com.rumor.mesh.core.data.memory.InMemorySubscribedBlocklistRepository
 import com.rumor.mesh.core.identity.IdentityProvider
 import com.rumor.mesh.core.identity.LocalIdentity
 import com.rumor.mesh.core.model.MessageType
 import com.rumor.mesh.core.model.RumorMessage
+import com.rumor.mesh.core.policy.DisplayFilter
+import com.rumor.mesh.core.policy.PermissiveInboxFilter
 import com.rumor.mesh.core.protocol.DuplicateFilter
 import com.rumor.mesh.core.protocol.MessageStore
 import com.rumor.mesh.data.ContactDao
@@ -15,10 +21,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,9 +63,16 @@ class FeedViewModelTest {
 
     private val holder = MeshControllerHolder()
 
+    private val messageRepo = InMemoryMessageRepository()
+
+    private val blockManager = BlockManager(
+        InMemoryBlockEntryRepository(), InMemorySubscribedBlocklistRepository(), InMemoryBlocklistEntryRepository(),
+    )
+
     private fun viewModel() = FeedViewModel(
-        MessageStore(InMemoryMessageRepository(), InMemoryContactRepository(), DuplicateFilter()),
+        MessageStore(messageRepo, InMemoryContactRepository(), DuplicateFilter()),
         holder, identity, contactDao,
+        DisplayFilter(blockManager, PermissiveInboxFilter(), InMemoryContactRepository()), blockManager,
     )
 
     private val post = RumorMessage(
@@ -89,5 +105,16 @@ class FeedViewModelTest {
         holder.set(controller)
         assertTrue(viewModel().sendBroadcast("hello"))
         assertEquals(listOf("sendBroadcast"), calls)
+    }
+
+    @Test
+    fun `blocking a sender takes their posts off the feed`() = runBlocking {
+        val sender = "a".repeat(64)
+        messageRepo.insert(post.copy(senderId = sender))
+        val vm = viewModel()
+        withTimeout(5_000) { vm.broadcasts.first { it.isNotEmpty() } }
+        vm.block(sender, durationMin = null, reason = null)
+        withTimeout(5_000) { vm.broadcasts.first { it.isEmpty() } }
+        assertEquals("still stored for the mesh", 1, messageRepo.snapshot().size)
     }
 }

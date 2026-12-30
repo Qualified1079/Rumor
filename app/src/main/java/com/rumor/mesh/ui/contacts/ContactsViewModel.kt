@@ -2,6 +2,7 @@ package com.rumor.mesh.ui.contacts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rumor.mesh.core.block.BlockManager
 import com.rumor.mesh.core.model.PeerPresence
 import com.rumor.mesh.core.routing.OnlineStatusTracker
 import com.rumor.mesh.data.ContactDao
@@ -20,20 +21,19 @@ data class ContactWithStatus(
     val contact: ContactEntity,
     /** Null if this contact has never been seen on the mesh. */
     val presence: PeerPresence?,
+    val isBlocked: Boolean,
 )
 class ContactsViewModel(
     private val contactDao: ContactDao,
     private val onlineStatusTracker: OnlineStatusTracker,
     private val controllerHolder: MeshControllerHolder,
+    private val blockManager: BlockManager,
 ) : ViewModel() {
 
     val contacts: StateFlow<List<ContactWithStatus>> =
-        contactDao.observeAll()
-            .combine(onlineStatusTracker.statuses) { contacts, statuses ->
-                contacts.map { contact ->
-                    ContactWithStatus(contact, statuses[contact.userId])
-                }
-            }
+        combine(contactDao.observeAll(), onlineStatusTracker.statuses, blockManager.blocked) { contacts, statuses, blocked ->
+            contacts.map { ContactWithStatus(it, statuses[it.userId], it.userId in blocked) }
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setAutoRelay(userId: String, enabled: Boolean) {
@@ -55,6 +55,15 @@ class ContactsViewModel(
      */
     fun setFriended(userId: String, enabled: Boolean) {
         viewModelScope.launch { contactDao.setFriended(userId, enabled) }
+    }
+
+    fun block(userId: String, durationMin: Long?, reason: String?) {
+        viewModelScope.launch { blockManager.block(userId, durationMin?.times(60_000), reason) }
+    }
+
+    /** [onStillBlocked] runs when a subscribed blocklist keeps them blocked. */
+    fun unblock(userId: String, onStillBlocked: () -> Unit) {
+        viewModelScope.launch { if (!blockManager.unblock(userId)) onStillBlocked() }
     }
 
     private val _isScanning = MutableStateFlow(false)

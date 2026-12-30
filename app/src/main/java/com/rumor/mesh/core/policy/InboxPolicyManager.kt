@@ -3,7 +3,6 @@ package com.rumor.mesh.core.policy
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.rumor.mesh.core.logging.RumorLog
 import com.rumor.mesh.core.model.ContentType
 import com.rumor.mesh.core.model.MessageType
 import com.rumor.mesh.core.model.RumorMessage
@@ -20,15 +19,16 @@ private const val KEY_CONTACTS_ONLY_MEDIA = "contacts_only_media"
 private const val KEY_REJECT_UNKNOWN_TRANSFERS = "reject_unknown_transfers"
 private const val KEY_MAX_INCOMING_BYTES = "max_incoming_bytes"
 private const val KEY_FRIENDED_SENDERS_ONLY = "friended_senders_only"
-private const val TAG = "InboxPolicyManager"
 
 /**
  * Owns the user's [InboxPolicy] and decides whether incoming messages are
  * allowed to reach the user's inbox. Pure decision logic; the gossip engine
  * applies the verdict.
  *
- * Like [com.rumor.mesh.core.block.BlockManager], this is consulted only on the
- * inbox emit path — never on the relay path.
+ * Like [com.rumor.mesh.core.block.BlockManager], this gates only what the user
+ * sees (inbox events and [DisplayFilter]) — never the relay path. It runs for
+ * every message on screen, so it neither logs nor reads the database unless a
+ * rule needs it.
  */
 class InboxPolicyManager(
     context: Context,
@@ -58,26 +58,19 @@ class InboxPolicyManager(
      * it should be emitted; false if policy suppresses it.
      */
     override suspend fun allowsInbox(msg: RumorMessage): Boolean {
+        // Screens read stored messages through this too, own ones included.
+        if (msg.senderId == localUserId()) return true
         val pol = _policy.value
 
         // O135(1) "known peers only": only FRIENDED senders reach the inbox
         // (own messages always pass). Relay+store untouched — display-layer
         // allowlist. "Friended" is an explicit act (O136), never a mere contact.
-        if (pol.friendedSendersOnly &&
-            msg.senderId != localUserId() &&
-            !contactRepo.isFriended(msg.senderId)
-        ) {
-            RumorLog.d(TAG, "Inbox: dropping non-friend ${msg.senderId.take(8)}… (known-peers-only)")
-            return false
-        }
-
-        val isContact = contactRepo.getById(msg.senderId) != null
+        if (pol.friendedSendersOnly && !contactRepo.isFriended(msg.senderId)) return false
 
         // Media in plain BROADCAST/DIRECT (rare, but possible).
-        if (pol.contactsOnlyMedia && !isContact) {
+        if (pol.contactsOnlyMedia && !isContact(msg)) {
             val ct = msg.payload?.contentType
             if (ct == ContentType.IMAGE || ct == ContentType.VOICE || ct == ContentType.FILE) {
-                RumorLog.d(TAG, "Suppressing ${ct} from non-contact ${msg.senderId.take(8)}…")
                 return false
             }
         }
@@ -88,19 +81,19 @@ class InboxPolicyManager(
                 WireJson.decodeFromString<TransferMetadata>(msg.payload?.content ?: return true)
             }.getOrNull() ?: return true
 
-            if (pol.rejectUnknownTransfers && !isContact) {
-                RumorLog.d(TAG, "Rejecting transfer metadata from non-contact ${msg.senderId.take(8)}…")
+            if (pol.rejectUnknownTransfers && !isContact(msg)) {
                 return false
             }
             val cap = pol.maxIncomingBytes
             if (cap != null && meta.totalBytes > cap) {
-                RumorLog.d(TAG, "Rejecting transfer ${meta.transferId.take(8)}… exceeding ${cap}B cap")
                 return false
             }
         }
 
         return true
     }
+
+    private suspend fun isContact(msg: RumorMessage) = contactRepo.getById(msg.senderId) != null
 
     private fun load(): InboxPolicy = InboxPolicy(
         contactsOnlyMedia = prefs.getBoolean(KEY_CONTACTS_ONLY_MEDIA, false),

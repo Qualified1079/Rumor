@@ -220,31 +220,39 @@ private enum class DurationUnit(val label: String, val minutesPerUnit: Long) {
     YEARS("Years", 365L * 24L * 60L),
 }
 
+const val STILL_BLOCKED = "Still blocked by a blocklist you subscribe to."
+
+/** [peer] is (userId, shown name) when blocking someone on screen; null asks for an ID. */
 @Composable
-private fun AddBlockDialog(
+fun AddBlockDialog(
+    peer: Pair<String, String>? = null,
     onConfirm: (userId: String, durationMin: Long?, reason: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var userId by remember { mutableStateOf("") }
+    var userId by remember { mutableStateOf(peer?.first ?: "") }
     var amount by remember { mutableStateOf("1") }
     var unit by remember { mutableStateOf(DurationUnit.HOURS) }
-    var permanent by remember { mutableStateOf(false) }
+    var permanent by remember { mutableStateOf(peer != null) }
     var reason by remember { mutableStateOf("") }
 
     val durationMin: Long? = if (permanent) null else amount.toLongOrNull()?.takeIf { it > 0 }?.times(unit.minutesPerUnit)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Block user") },
+        title = { Text(if (peer == null) "Block user" else "Block ${peer.second}?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = userId,
-                    onValueChange = { userId = it },
-                    label = { Text("User ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (peer == null) {
+                    OutlinedTextField(
+                        value = userId,
+                        onValueChange = { userId = it },
+                        label = { Text("User ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text("You won't see their messages. Your device still relays them for others.")
+                }
 
                 Text("Duration", style = MaterialTheme.typography.labelMedium)
                 Row(

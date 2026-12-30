@@ -72,7 +72,9 @@ class InMemoryMessageRepository : MessageRepository {
         messages.values.sortedByDescending { it.sentAtMs }.take(limit)
             .map { com.rumor.mesh.core.sync.RbsrItem(it.sentAtMs, it.id) }
     override fun observeBroadcasts(limit: Int): Flow<List<RumorMessage>> =
-        _flow.map { it.filter { m -> m.type.name == "BROADCAST" }.take(limit) }
+        _flow.map {
+            it.filter { m -> m.type.name == "BROADCAST" }.sortedByDescending { m -> m.receivedAtMs }.take(limit)
+        }
     // O130(b): match the Room DAO ordering (ConcurrentHashMap iteration is
     // otherwise undefined — the first ordering-sensitive scenario would flake).
     override fun observeThread(localUserId: String, peerId: String, limit: Int): Flow<List<RumorMessage>> =
@@ -134,6 +136,7 @@ class InMemoryContactRepository : ContactRepository {
     override suspend fun getPriorityPeers(): List<Contact> = contacts.values.filter { it.isPriorityPeer }
     override suspend fun setFriended(userId: String, enabled: Boolean) {
         contacts[userId]?.let { contacts[userId] = it.copy(friended = enabled) }
+        _flow.value = contacts.values.toList()
     }
     override suspend fun isFriended(userId: String): Boolean = contacts[userId]?.friended == true
     override suspend fun setSupportedFeatures(userId: String, jsonEncodedFeatures: String) {

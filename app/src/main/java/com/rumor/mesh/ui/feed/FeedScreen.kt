@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import com.rumor.mesh.core.model.RumorMessage
+import com.rumor.mesh.ui.blocks.AddBlockDialog
 import com.rumor.mesh.ui.capForDisplay
 import com.rumor.mesh.ui.formatElapsed
 import java.text.SimpleDateFormat
@@ -30,6 +31,7 @@ fun FeedScreen(
     val broadcasts by viewModel.broadcasts.collectAsState()
     val senderNames by viewModel.senderNames.collectAsState()
     var composeText by remember { mutableStateOf("") }
+    var blocking by remember { mutableStateOf<Pair<String, String>?>(null) }
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -43,6 +45,14 @@ fun FeedScreen(
 
     LaunchedEffect(broadcasts.size) {
         if (broadcasts.isNotEmpty()) listState.animateScrollToItem(0)
+    }
+
+    blocking?.let { peer ->
+        AddBlockDialog(
+            peer = peer,
+            onConfirm = { id, minutes, reason -> viewModel.block(id, minutes, reason); blocking = null },
+            onDismiss = { blocking = null },
+        )
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -60,6 +70,7 @@ fun FeedScreen(
                     senderName = senderNames[msg.senderId],
                     isOwnMessage = viewModel.isOwnMessage(msg.senderId),
                     onRelay = { if (!viewModel.relay(msg)) notBound() },
+                    onBlock = { blocking = msg.senderId to (senderNames[msg.senderId] ?: (msg.senderId.take(12) + "…")) },
                 )
             }
         }
@@ -81,6 +92,7 @@ private fun BroadcastCard(
     senderName: String?,
     isOwnMessage: Boolean,
     onRelay: () -> Unit,
+    onBlock: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -127,7 +139,15 @@ private fun BroadcastCard(
             Spacer(Modifier.height(8.dp))
 
             if (!isOwnMessage) {
-                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(
+                        onClick = onBlock,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) { Text("Block", fontSize = 12.sp) }
                     if (!message.wasRelayed) {
                         TextButton(
                             onClick = onRelay,

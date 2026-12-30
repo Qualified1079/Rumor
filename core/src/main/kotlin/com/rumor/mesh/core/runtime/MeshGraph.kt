@@ -16,6 +16,7 @@ import com.rumor.mesh.core.data.SubscribedBlocklistRepository
 import com.rumor.mesh.core.data.TransferRepository
 import com.rumor.mesh.core.identity.IdentityProvider
 import com.rumor.mesh.core.mode.ModeState
+import com.rumor.mesh.core.policy.DisplayFilter
 import com.rumor.mesh.core.policy.InboxFilter
 import com.rumor.mesh.core.protocol.CanaryMetrics
 import com.rumor.mesh.core.protocol.DuplicateFilter
@@ -96,6 +97,7 @@ class MeshGraph(
         localUserId = { identityProvider.identity.value?.userId },
         scope = ioScope,
     )
+    val displayFilter = DisplayFilter(blockManager, inboxFilter, repos.contacts)
     val roomSubscriptionProvider = RepoRoomSubscriptionProvider(repos.roomSubscriptions, identityProvider)
     val roomAuthority = RoomAuthorityResolver(repos.rooms)
     val canaryMetrics = CanaryMetrics()
