@@ -7,6 +7,7 @@ One line each so nobody has to open a file to find out it was the wrong one. Sta
 | File | Open when |
 |---|---|
 | `backlog/INDEX.md` | choosing or looking up work (`python scripts/backlog.py show O123` for one row) |
+| `RELEASE_GATES.md` | asking what still blocks v1 |
 | `SIMULATOR_TESTING.md` | writing any `:simulator` or `:core` scenario test |
 | `RENAMED_FIELDS_NEVER_REUSE.md` | touching a wire format, domain tag, `_ext` key or `MessageType` name |
 | `wire-format.md` | reading or changing what goes on the wire |
